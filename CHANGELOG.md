@@ -4,6 +4,9 @@
 
 - Runs on NVIDIA cards with 6 GB of memory: speech, pictures and text no longer push each other out of graphics memory.
 - Says so when the graphics card does not start, instead of quietly running on the processor as if it were the card.
+- Summaries, newsletter lines and to-do lists get fewer facts wrong, and the Dutch reads better.
+- Newsletter lines keep the date or price of each item, in up to 20 words.
+- Tables that lost numbers or their header row are written again before you see them.
 
 ## 0.4.0 - first public release
 

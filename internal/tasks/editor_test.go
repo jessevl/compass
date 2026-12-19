@@ -24,25 +24,26 @@ func runWith(t *testing.T, task, input, out string) (string, string, llm.Request
 
 func TestContinueWritesOneParagraphFromTheEnd(t *testing.T) {
 	page := strings.Repeat("Early words about the garden. ", 200) + "The builder starts on Monday."
-	got, streamed, req, err := runWith(t, "continue", `{"title":"Kitchen","text":"`+page+`"}`, "  Before that, we still need to pick the tiles.  ")
+	got, streamed, req, err := runWith(t, "continue", `{"title":"Kitchen","text":"`+page+`"}`, "OPEN: the tiles\nNEXT:   Before that, we still need to pick the tiles.  ")
 	if err != nil || got != `{"text":"Before that, we still need to pick the tiles."}` {
 		t.Fatal(got, err)
 	}
-	if streamed != "  Before that, we still need to pick the tiles.  " && !strings.Contains(streamed, "pick the tiles") {
+	// What the model picked to write about is never shown.
+	if streamed != "Before that, we still need to pick the tiles." {
 		t.Fatalf("streamed %q", streamed)
 	}
 	// The title leads; a long page keeps its last words (the end matters most), not its first.
 	if !strings.HasPrefix(req.User, "Title: Kitchen\n\n") || !strings.HasSuffix(req.User, "The builder starts on Monday.") || wordCount(req.User) > continueRead+5 {
 		t.Fatalf("user %q…", req.User[:80])
 	}
-	if !strings.Contains(req.System, "English") || !strings.Contains(req.System, "at most 60 words") || req.Grammar != `root ::= [^\n]{10,700}` {
+	if !strings.Contains(req.System, "English") || !strings.Contains(req.System, "at most 60 words") || !strings.Contains(req.Grammar, "NEXT: ") || len(req.Shots) == 0 {
 		t.Fatalf("system %q grammar %q", req.System, req.Grammar)
 	}
 }
 
 func TestContinueCutsARunOnAtASentence(t *testing.T) {
 	long := strings.Repeat("We pick the tiles together. ", 30)
-	got, _, _, err := runWith(t, "continue", `{"text":"The builder starts on Monday."}`, long)
+	got, _, _, err := runWith(t, "continue", `{"text":"The builder starts on Monday."}`, "OPEN: the tiles\nNEXT: "+long)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,5 +119,40 @@ func TestEditorTasksAreListed(t *testing.T) {
 	names := strings.Join(Names(), ",")
 	if !strings.Contains(names, "rewrite") || !strings.HasSuffix(names, ",continue,reshape") {
 		t.Fatal(names)
+	}
+}
+
+// The writer's own to-dos carry no "I:"; somebody else's keep the name.
+func TestToDosNameOnlyOthers(t *testing.T) {
+	got, _, req, err := runWith(t, "reshape", `{"to":"todo","lang":"nl","blocks":["Ik moet de loodgieter bellen en Lisa kiest de verf."]}`,
+		"- Ik: de loodgieter bellen\n- Lisa: de verf kiezen")
+	if err != nil || got != `{"items":["De loodgieter bellen","Lisa: de verf kiezen"]}` {
+		t.Fatal(got, err)
+	}
+	if len(req.Shots) == 0 || !strings.Contains(req.System, "takenlijstje") {
+		t.Fatalf("no Dutch example or note: %q", req.System)
+	}
+}
+
+// A table without a header row, or that lost a number, is written again; the whole one is what is shown.
+func TestTableWithFaultsIsWrittenAgain(t *testing.T) {
+	answers := []string{
+		"Sem | Gym | Monday\nYara | Piano | Tuesday 16.30",
+		"Who | What | When\nSem | Gym | Monday\nYara | Piano | Tuesday",
+		"Who | What | When\nSem | Gym | Monday\nYara | Piano | Tuesday 16.30",
+	}
+	asked := 0
+	var streamed strings.Builder
+	env := &Env{OnText: func(d string) { streamed.WriteString(d) }, Complete: func(_ context.Context, _ llm.Request, _ func(string)) (llm.Result, error) {
+		asked++
+		return llm.Result{Text: answers[asked-1]}, nil
+	}}
+	tk, _ := Get("reshape")
+	v, err := tk.Run(context.Background(), env, json.RawMessage(`{"to":"table","blocks":["Sem has gym on Monday and Yara has piano on Tuesday at 16.30."]}`))
+	if err != nil || asked != 3 || streamed.String() != answers[2] {
+		t.Fatalf("%v, asked %d times, showed %q", err, asked, streamed.String())
+	}
+	if got := asJSON(v); got != `{"rows":[["Who","What","When"],["Sem","Gym","Monday"],["Yara","Piano","Tuesday 16.30"]]}` {
+		t.Fatal(got)
 	}
 }

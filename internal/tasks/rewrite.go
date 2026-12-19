@@ -15,7 +15,7 @@ import (
 // new text about all of them.
 
 func init() {
-	register(&Task{Name: "rewrite", Version: 1, Run: runRewrite})
+	register(&Task{Name: "rewrite", Version: 2, Run: runRewrite})
 }
 
 // Rewrite caps, in words (see capWords): the blocks rewritten in one call, and what summarize reads.
@@ -30,7 +30,7 @@ var rewriteModes = map[string]string{
 	"fix": "Correct only spelling mistakes, typos, grammar and punctuation. Keep the author's words, word order and tone; " +
 		"do not rephrase, shorten or add anything. A part with nothing wrong stays exactly as it is.",
 	"shorter": "Make each part shorter: say the same in fewer words, about half as long where that is possible, by " +
-		"dropping filler and repetition. Keep every fact, name, number, date and request. A part that is already short " +
+		"dropping filler and repetition. Whole sentences stay whole sentences, not telegram style. Keep every fact, name, number, date and request. A part that is already short " +
 		"(a title, a few words) stays as it is.",
 	"simpler": "Make each part simpler to read: plain everyday words, short sentences, no jargon. Keep every fact, name, " +
 		"number, date and request; do not add explanations.",
@@ -46,6 +46,21 @@ var rewriteYou = map[string][2]string{
 	"nl": {", addressing the reader with u", ", addressing the reader with je"},
 	"de": {", addressing the reader with Sie", ", addressing the reader with du"},
 	"fr": {", addressing the reader with vous", ", addressing the reader with tu"},
+}
+
+// rewriteShots show the change of tone; described alone, a small model keeps official words in a casual text or makes
+// up slang.
+var rewriteShots = map[string][][2]string{
+	"casual nl": {{"[1] (short) Verplaatsing onderhoud\n[2] Wij delen u mede dat de monteur op 4 maart helaas verhinderd is. Wij verzoeken u " +
+		"voor 1 maart kenbaar te maken welke andere dag u schikt.",
+		"[1] Onderhoud verplaatst\n[2] De monteur kan op 4 maart helaas toch niet. Laat je voor 1 maart even weten welke andere dag jou uitkomt?"}},
+	"casual en": {{"[1] (short) Rescheduling of maintenance\n[2] We regret to inform you that the engineer is unavailable on 4 March. Kindly " +
+		"indicate before 1 March which alternative day would be convenient.",
+		"[1] Maintenance moved\n[2] Sorry, the engineer can't make it on 4 March after all. Can you let us know before 1 March which other day works for you?"}},
+	"formal nl": {{"[1] (short) Onderhoud verplaatst\n[2] De monteur kan op 4 maart toch niet. Laat je voor 1 maart even weten welke dag jou uitkomt?",
+		"[1] Verplaatsing onderhoud\n[2] De monteur is op 4 maart helaas verhinderd. Wilt u voor 1 maart laten weten welke dag u schikt?"}},
+	"formal en": {{"[1] (short) Maintenance moved\n[2] Sorry, the engineer can't make it on 4 March. Can you tell us before 1 March which day works?",
+		"[1] Rescheduling of maintenance\n[2] Unfortunately, the engineer is unavailable on 4 March. Please let us know before 1 March which day would suit you."}},
 }
 
 const rewriteSystem = "You edit a text a person wrote in %s. It is split into numbered parts (paragraphs, headings and " +
@@ -150,7 +165,7 @@ func runRewrite(ctx context.Context, env *Env, raw json.RawMessage) (any, error)
 		// The first character is no "(": the mark is never copied into the answer.
 		g.WriteString(strconv.Quote(tag) + ` [^\n(] [^\n]*`)
 	}
-	r := llm.Request{System: fmt.Sprintf(rewriteSystem, name, how, name), User: strings.TrimSpace(user.String()),
+	r := llm.Request{System: fmt.Sprintf(rewriteSystem, name, how, name), Shots: rewriteShots[in.Mode+" "+code], User: strings.TrimSpace(user.String()),
 		Grammar: g.String(), MaxTokens: 200 + 3*words, Temperature: 0.3}
 	if in.Mode == "fix" {
 		r.Temperature = 0.2

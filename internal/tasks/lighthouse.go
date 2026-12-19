@@ -30,11 +30,11 @@ tag ::= [a-z0-9] [a-z0-9 '-]{1,30}
 var summaryRe = regexp.MustCompile(`^D: (.*)\n- (.*)\n- (.*)\n- (.*)\nT: (.*)$`)
 
 func init() {
-	register(&Task{Name: "summary", Version: 2, Run: runSummary})
+	register(&Task{Name: "summary", Version: 3, Run: runSummary})
 	register(&Task{Name: "cover", Version: 3, Run: runCover})
 	register(&Task{Name: "section", Version: 1, Run: runSection})
 	register(&Task{Name: "digest", Version: 2, Run: runDigest})
-	register(&Task{Name: "translate", Version: 2, Run: runTranslate})
+	register(&Task{Name: "translate", Version: 3, Run: runTranslate})
 }
 
 func runSummary(ctx context.Context, env *Env, raw json.RawMessage) (any, error) {
@@ -50,7 +50,7 @@ func runSummary(ctx context.Context, env *Env, raw json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	r := llm.Request{System: summarySystem, Grammar: summaryGrammar, MaxTokens: 400,
+	r := llm.Request{System: summarySystem + proseStyle[code], Grammar: summaryGrammar, MaxTokens: 400, Temperature: factTemp,
 		User: fmt.Sprintf("Write the summary in %s.\n\nTitle: %s\n\n%s", name, in.Title, text)}
 	type out struct {
 		Lang   string   `json:"lang"`
@@ -295,8 +295,9 @@ num ::= %s
 
 const translateSystem = "You translate text into %s. Translate faithfully and completely: keep every sentence, name and " +
 	"number, and keep Markdown formatting (headings, lists, links, emphasis) as it is. Do not add notes, explanations or " +
-	"a title. The text has %d paragraph(s) separated by empty lines; write the translation with exactly the same %d " +
-	"paragraph(s), separated by empty lines."
+	"a title. The text comes in %d numbered paragraph(s). Answer with the translation of every paragraph, in order, each " +
+	"starting with its own number in brackets like the input: paragraph [1] translates paragraph [1] and nothing else, " +
+	"however short it is."
 
 // translateChunk is the most words translated in one step: about a page, which keeps each step's context small
 // and lets a long text stream paragraph by paragraph.
@@ -344,16 +345,31 @@ func runTranslate(ctx context.Context, env *Env, raw json.RawMessage) (any, erro
 			env.emit("\n\n")
 		}
 		k := len(chunk)
-		g := fmt.Sprintf(`
-root ::= para ("\n\n" para){%d}
-para ::= [^\n]+ ("\n" [^\n]+)*
-`, k-1)
-		r := llm.Request{System: fmt.Sprintf(translateSystem, toName, k, k), Grammar: g, MaxTokens: 400 + words*3,
-			User: strings.Join(chunk, "\n\n"), Temperature: 0.1}
-		got, err := step(ctx, env, r, nil, func(s string) ([]string, error) {
+		// Every paragraph carries its number, in the text and in the answer: with only their count to go by, a model
+		// that joins two paragraphs makes one up at the end.
+		var user, g strings.Builder
+		g.WriteString("root ::= ")
+		for n, p := range chunk {
+			user.WriteString(tag(n+1) + p + "\n\n")
+			if n > 0 {
+				g.WriteString(` "\n\n" `)
+			}
+			g.WriteString(strconv.Quote(tag(n+1)) + " para")
+		}
+		g.WriteString("\npara ::= [^\\n]+ (\"\\n\" [^\\n]+)*\n")
+		r := llm.Request{System: fmt.Sprintf(translateSystem, toName, k), Grammar: g.String(), MaxTokens: 400 + words*3 + 6*k,
+			User: strings.TrimSpace(user.String()), Temperature: 0.1}
+		got, err := step(ctx, env, r, untagParas, func(s string) ([]string, error) {
 			p := splitParas(s)
 			if len(p) != k {
 				return nil, ErrModel
+			}
+			for n := range p {
+				v, ok := untag(p[n], n+1)
+				if !ok {
+					return nil, ErrModel
+				}
+				p[n] = strings.TrimSpace(v)
 			}
 			return p, nil
 		})
@@ -364,6 +380,28 @@ para ::= [^\n]+ ("\n" [^\n]+)*
 		i = j
 	}
 	return out{strings.Join(done, "\n\n"), from}, nil
+}
+
+func tag(n int) string { return "[" + strconv.Itoa(n) + "] " }
+
+// untag cuts paragraph n's number off, twice when the model wrote it again after the one the grammar gives.
+func untag(p string, n int) (string, bool) {
+	v, ok := strings.CutPrefix(p, tag(n))
+	return strings.TrimPrefix(v, tag(n)), ok
+}
+
+// untagParas is a translation as it is written, without the paragraphs' numbers: a paragraph shows once its number is
+// complete, so the text only grows.
+func untagParas(s string) string {
+	var out []string
+	for n, p := range strings.Split(s, "\n\n") {
+		v, ok := untag(p, n+1)
+		if !ok || v == "" || strings.HasPrefix(tag(n+1), v) {
+			break // the number, or a second one, is still being written
+		}
+		out = append(out, v)
+	}
+	return strings.TrimRight(strings.Join(out, "\n\n"), " \n")
 }
 
 // splitParas splits on blank lines and drops empty paragraphs.

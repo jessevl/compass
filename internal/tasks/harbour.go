@@ -17,7 +17,7 @@ import (
 
 func init() {
 	register(&Task{Name: "thread_gist", Version: 5, Run: runThreadGist})
-	register(&Task{Name: "mail_line", Version: 2, Run: runMailLine})
+	register(&Task{Name: "mail_line", Version: 3, Run: runMailLine})
 	register(&Task{Name: "recipe", Version: 2, Run: runRecipe})
 	register(&Task{Name: "quick_replies", Version: 4, Run: runQuickReplies})
 }
@@ -228,8 +228,10 @@ func youForReader(gist, me, code string) string {
 	return gist
 }
 
-const mailLineSystem = "You get an update or newsletter e-mail. Write one line, after 'L: ', of at most 14 words in %s " +
-	"that says what is in it: the concrete news, offers or changes, two or three of them when there are more, the most useful first. Do not say " +
+const mailLineSystem = "You get an update or newsletter e-mail. Write one line, after 'L: ', of at most 20 words in %s " +
+	"that says what is in it: the concrete news, offers or changes, two or three of them when there are more, the most useful first. " +
+	"Give each its own detail: the day or date it happens, the price or the percentage. Never shorten a fact so that it " +
+	"says something else ('closed on 1 January', not 'closed'); rather leave a whole fact out. Do not say " +
 	"that it is a newsletter or an e-mail, do not name the sender, no hype."
 
 func runMailLine(ctx context.Context, env *Env, raw json.RawMessage) (any, error) {
@@ -241,11 +243,11 @@ func runMailLine(ctx context.Context, env *Env, raw json.RawMessage) (any, error
 	if text == "" && in.Subject == "" {
 		return nil, badInput("text is empty")
 	}
-	_, name, err := langOf("", in.Subject+"\n"+text)
+	code, name, err := langOf("", in.Subject+"\n"+text)
 	if err != nil {
 		return nil, err
 	}
-	r := llm.Request{System: fmt.Sprintf(mailLineSystem, name), Grammar: `root ::= "L: " [^\n]{8,120}`, MaxTokens: 50,
+	r := llm.Request{System: fmt.Sprintf(mailLineSystem, name) + proseStyle[code], Temperature: factTemp, Grammar: `root ::= "L: " [^\n]{8,170}`, MaxTokens: 70,
 		User: fmt.Sprintf("From: %s\nSubject: %s\n\n%s", in.From, in.Subject, text)}
 	return step(ctx, env, r, humanLines([]string{"L: "}, false), func(s string) (map[string]string, error) {
 		v, ok := strings.CutPrefix(strings.TrimSpace(s), "L: ")

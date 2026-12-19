@@ -99,7 +99,8 @@ func TestMachineNames(t *testing.T) {
 
 func TestTranslateKeepsParagraphs(t *testing.T) {
 	in := `{"text":"Dit is de eerste.\n\nEn dat is de tweede.\n\nDe derde is het niet.","to":"en"}`
-	v, s := run(t, "translate", in, "One.\n\nTwo.\n\nThree.")
+	// The second paragraph has its number twice: the one the grammar gives, and one the model wrote.
+	v, s := run(t, "translate", in, "[1] One.\n\n[2] [2] Two.\n\n[3] Three.")
 	if got := asJSON(v); got != `{"text":"One.\n\nTwo.\n\nThree.","from":"nl"}` {
 		t.Fatal(got)
 	}
@@ -107,9 +108,10 @@ func TestTranslateKeepsParagraphs(t *testing.T) {
 		t.Fatalf("streamed %q", s)
 	}
 	tk, _ := Get("translate")
-	env := &Env{Complete: fake("One.\n\nTwo.")}
-	if _, err := tk.Run(context.Background(), env, json.RawMessage(in)); err != ErrModel {
-		t.Fatalf("a wrong paragraph count passed: %v", err)
+	for _, bad := range []string{"[1] One.\n\n[2] Two.", "[1] One.\n\n[3] Three.\n\n[2] Two."} {
+		if _, err := tk.Run(context.Background(), &Env{Complete: fake(bad)}, json.RawMessage(in)); err != ErrModel {
+			t.Fatalf("missing or swapped paragraphs passed: %v", err)
+		}
 	}
 }
 
