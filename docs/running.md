@@ -29,6 +29,11 @@ The host's NVIDIA driver must support CUDA 13 (version 580 or newer). If the car
 log and in `device_note` of `GET /v1/capabilities`, and runs on the processor. Two parts always run on the processor: face
 detection, and the words of a picture search (about 0.1 s each).
 
+**Power at rest.** Switch the driver's persistence mode on, also after a restart of the host (`nvidia-persistenced` does
+that; Ubuntu's unit for it starts with `--no-persistence-mode`, so it needs a drop-in). Without it the driver closes the
+card when nothing uses it, and a closed card draws more: on an RTX A2000 27 W, against 7.5 W with Compass loaded and idle.
+Yard's graphics card setup takes care of this.
+
 ## Tokens
 
 Under Yard there is nothing to do: Yard gives every app its token, and Compass sits on a private network with the apps
