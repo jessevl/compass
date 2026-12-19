@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -100,5 +102,37 @@ func TestCanonical(t *testing.T) {
 	b := canonical(json.RawMessage(`{"a":[1,{"x":1,"y":2}],"b":1.50}`))
 	if a != b {
 		t.Fatalf("%s != %s", a, b)
+	}
+}
+
+// A card that is handed over but does not start must not be reported as the device in use.
+func TestSettleDevice(t *testing.T) {
+	const card = "Available devices:\n  CUDA0: NVIDIA RTX A2000 (5800 MiB, 5693 MiB free)\n"
+	for _, c := range []struct {
+		name, device, out string
+		err               error
+		want              string
+		note              bool
+	}{
+		{"works", "cuda", card, nil, "cuda", false},
+		{"cuda does not start", "cuda", "ggml_cuda_init: failed to initialize CUDA: unknown error\nAvailable devices:\n  (none)\n", nil, "cpu", true},
+		{"no answer", "cuda", "", errors.New("exit status 1"), "cpu", true},
+		{"cpu asks nothing", "cpu", card, nil, "cpu", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, h, app, admin := testServer(t)
+			s.cfg.Device = c.device
+			s.settleDevice(context.Background(), func(context.Context) ([]byte, error) { return []byte(c.out), c.err })
+			for path, token := range map[string]string{"/v1/capabilities": app, "/v1/metrics": admin} {
+				var v struct {
+					Device     string
+					DeviceNote string `json:"device_note"`
+				}
+				w := do(h, "GET", path, token, "")
+				if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || v.Device != c.want || (v.DeviceNote != "") != c.note {
+					t.Fatalf("%s: %+v %v", path, v, err)
+				}
+			}
+		})
 	}
 }

@@ -235,6 +235,7 @@ type MetricsView struct {
 	Started    time.Time              `json:"started"`
 	UptimeS    int64                  `json:"uptime_s"`
 	Device     string                 `json:"device"`
+	DeviceNote string                 `json:"device_note,omitempty"`
 	CPUs       int                    `json:"cpus"`
 	Ready      bool                   `json:"ready"`
 	Config     map[string]any         `json:"config"`
@@ -274,7 +275,7 @@ func (s *Server) metricsView(ctx context.Context, windows []string) MetricsView 
 		size[m.ID] = m.Size
 	}
 	v := MetricsView{Version: s.Version, Time: now.UTC(), Started: s.stats.Started().UTC(), UptimeS: int64(now.Sub(s.stats.Started()).Seconds()),
-		Device: s.cfg.Device, CPUs: runtime.NumCPU(), Ready: !s.loadingStatus(), BucketsMs: stats.Bounds,
+		Device: s.cfg.Device, DeviceNote: s.deviceNote, CPUs: runtime.NumCPU(), Ready: !s.loadingStatus(), BucketsMs: stats.Bounds,
 		Config: map[string]any{"slots": s.cfg.Slots, "context": s.cfg.Context, "threads": s.cfg.Threads, "embed_threads": s.cfg.EmbedThreads,
 			"worker_threads": s.cfg.WorkerThreads, "text_quant": s.cfg.TextQuant, "vision": s.cfg.Vision, "gpu_layers": s.cfg.GPULayers,
 			"cache_mb": s.cfg.CacheMB, "audio_cache_mb": s.cfg.AudioCacheMB},

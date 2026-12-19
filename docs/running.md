@@ -13,9 +13,6 @@ services:
     restart: unless-stopped
     ports: ["127.0.0.1:8040:8040"]
     volumes: ["compass-data:/data"]
-    environment:
-      COMPASS_SLOTS: "4"
-      COMPASS_CONTEXT: "32768"
     deploy:
       resources:
         reservations:
@@ -23,6 +20,14 @@ services:
 volumes:
   compass-data:
 ```
+
+The default settings use about 5.2 GB of graphics memory, so a 6 GB card is enough if nothing else runs on it. On a card
+with 8 GB or more, `COMPASS_SLOTS: "4"` with `COMPASS_CONTEXT: "32768"` lets more background work run at once. Those two
+do not fit on 6 GB.
+
+The host's NVIDIA driver must support CUDA 13 (version 580 or newer). If the card does not start, Compass says so in its
+log and in `device_note` of `GET /v1/capabilities`, and runs on the processor. Two parts always run on the processor: face
+detection, and the words of a picture search (about 0.1 s each).
 
 ## Tokens
 
@@ -71,7 +76,7 @@ up to 7 s for requests in flight.
 | `COMPASS_ADDR` | `:8040` | listen address |
 | `COMPASS_DATA` | `/data` | tokens (`compass.db`), `models/`, `cache/` (the result and audio caches and the usage slots: disposable, keep out of backups) |
 | `COMPASS_MODEL_DIRS` | | colon-separated read-only directories searched for model files by name first |
-| `COMPASS_DEVICE` | `cpu` (`auto` in the cuda image: cuda when a GPU is visible) | |
+| `COMPASS_DEVICE` | `cpu` (`auto` in the cuda image: cuda when a GPU is visible) | `cpu` leaves a visible GPU alone |
 | `COMPASS_TEXT_QUANT` | `IQ4_XS` | or `Q4_K_M` (0.26 GB larger, and repacked into a second 1.3 GB copy on AVX2 CPUs; speed on mainline CPU was within noise) |
 | `COMPASS_VISION` | `1` | `0` skips the vision projector (saves 0.7 GB RAM; `file_facts` then needs text) |
 | `COMPASS_THREADS` | `min(4, cores-2)` | chat model threads (they sleep rather than spin when waiting, so speech, faces and other apps sharing the CPU do not stall generation; more threads speed up prompt reading on an idle box) |
@@ -82,4 +87,3 @@ up to 7 s for requests in flight.
 | `COMPASS_CACHE_MB` / `COMPASS_AUDIO_CACHE_MB` | `512` / `1024` | cache caps (least recently used goes first) |
 | `COMPASS_DEBUG_RAW` | `0` | `1` logs model answers that could not be read, which can hold private text; for developers only |
 
-The CUDA image is experimental: it has been built but not yet run on a card. It loads the CUDA 13 and cuDNN 9 libraries it brings, so the host's NVIDIA driver must support CUDA 13.

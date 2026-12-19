@@ -194,6 +194,9 @@ func (s *Server) capabilities(w http.ResponseWriter, r *http.Request) {
 	ms := map[string]string{}
 	out := map[string]any{"version": s.Version, "device": s.cfg.Device, "tasks": []string{}, "vision": false,
 		"embed": map[string]any{}, "voices": []any{}, "faces": false}
+	if s.deviceNote != "" {
+		out["device_note"] = s.deviceNote
+	}
 	textOK := ready(s.chatChild)
 	if textOK {
 		ms["text"] = s.titles["text"]

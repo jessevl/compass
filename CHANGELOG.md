@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Runs on NVIDIA cards with 6 GB of memory: speech, pictures and text no longer push each other out of graphics memory.
+- Says so when the graphics card does not start, instead of quietly running on the processor as if it were the card.
+
 ## 0.4.0 - first public release
 
 - Runs language, embedding, vision, voice and face models on your own machine. Nothing is sent elsewhere.

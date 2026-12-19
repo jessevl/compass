@@ -24,8 +24,19 @@ def providers(device):
         except Exception as e:  # noqa: BLE001
             log.warning("preload_dlls: %s", e)
     if device == "cuda" and "CUDAExecutionProvider" in ort.get_available_providers():
-        return ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        # Grow graphics memory by what is asked for, not by doubling: the text model shares the card.
+        return [("CUDAExecutionProvider", {"arena_extend_strategy": "kSameAsRequested"}), "CPUExecutionProvider"]
     return ["CPUExecutionProvider"]
+
+
+class CudaSession(ort.InferenceSession):
+    """Gives the graphics memory of a run back when it ends. onnxruntime keeps it otherwise, and on a 6 GB card one
+    long text read aloud then leaves too little for pictures and for the text model."""
+
+    def run(self, output_names, input_feed, run_options=None):
+        o = run_options or ort.RunOptions()
+        o.add_run_config_entry("memory.enable_memory_arena_shrinkage", "gpu:0")
+        return super().run(output_names, input_feed, o)
 
 
 def session(path, threads, device):
@@ -37,12 +48,15 @@ def session(path, threads, device):
     so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     # Keep memory flat between calls: no arena growth that is never returned.
     so.enable_cpu_mem_arena = False
-    return ort.InferenceSession(path, so, providers=providers(device))
+    p = providers(device)
+    cls = CudaSession if len(p) > 1 else ort.InferenceSession
+    return cls(path, so, providers=p)
 
 
 class Siglip:
     """The image tower stays loaded; the text tower (fp16, about 1 GB in memory) loads on the first text query and
-    is dropped after TEXT_IDLE seconds without one, since searches come in bursts."""
+    is dropped after TEXT_IDLE seconds without one, since searches come in bursts. It always runs on the CPU: a query
+    takes about 0.1 s there, and a small card has no gigabyte to spare beside the text model."""
     SIZE = 224
     MAXLEN = 64
     TEXT_IDLE = 300
@@ -51,7 +65,7 @@ class Siglip:
         self.vision = session(vision, threads, device)
         self.vin = self.vision.get_inputs()[0].name
         self.vout = self._out(self.vision)
-        self.text_path, self.tok_path, self.threads, self.device = text, tokenizer, threads, device
+        self.text_path, self.tok_path, self.threads = text, tokenizer, threads
         self.text = None
         self.text_used = 0.0
         self.text_lock = threading.Lock()
@@ -63,7 +77,7 @@ class Siglip:
         self.tok = Tokenizer.from_file(self.tok_path)
         self.pad = self.tok.token_to_id("<pad>")
         self.eos = self.tok.token_to_id("<eos>")
-        self.text = session(self.text_path, self.threads, self.device)
+        self.text = session(self.text_path, self.threads, "cpu")
         self.tin = self.text.get_inputs()[0].name
         self.tout = self._out(self.text)
         log.info("siglip text tower loaded in %.1f s", time.time() - t0)

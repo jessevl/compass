@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +29,8 @@ import (
 type Server struct {
 	Version string
 	cfg     Config
+	// deviceNote says why Compass is not on the card it was given; empty otherwise. Set once, before it serves.
+	deviceNote string
 
 	tokens *store.Tokens
 	cache  *store.Cache
@@ -108,9 +112,46 @@ func New(cfg Config, version string) (*Server, error) {
 	return s, nil
 }
 
+// gpuNote is what an admin reads when the card cannot be used.
+const gpuNote = "The graphics card does not start, so Compass runs on the processor. Check the NVIDIA driver on the server, then restart Compass."
+
+// settleDevice checks that the card really works before anything is loaded on it. llama-server and onnxruntime fall
+// back to the CPU with no more than a log line when CUDA does not start, so without this check Compass would call
+// itself a GPU instance while everything runs slowly. list runs `llama-server --list-devices`.
+func (s *Server) settleDevice(ctx context.Context, list func(context.Context) ([]byte, error)) {
+	if s.cfg.Device != "cuda" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out, err := list(ctx)
+	if err == nil && cudaDevice.Match(out) {
+		return
+	}
+	slog.Error("the graphics card does not start; running on the CPU", "err", err)
+	s.cfg.Device, s.deviceNote = "cpu", gpuNote
+}
+
+// cudaDevice matches a card in the list: "  CUDA0: NVIDIA RTX A2000 (6138 MiB, 6014 MiB free)".
+var cudaDevice = regexp.MustCompile(`(?m)^\s*CUDA\d+:`)
+
+// Device is what the models run on, known once Start has returned.
+func (s *Server) Device() string { return s.cfg.Device }
+
+func (s *Server) listDevices(ctx context.Context) ([]byte, error) {
+	return exec.CommandContext(ctx, s.cfg.LlamaServer, "--list-devices").CombinedOutput()
+}
+
 // Start fetches the models, smallest first, and starts each part as soon as its files are there. A model that cannot
 // be fetched does not hold up the others: it is tried again later with a growing pause.
 func (s *Server) Start(ctx context.Context) {
+	s.settleDevice(ctx, s.listDevices)
+	if s.cfg.Device != "cuda" {
+		// Hide a card that is there: even with no layers on it, llama-server reads prompts on a card it sees.
+		for _, c := range []*child.Child{s.chatChild, s.embedChild, s.workerChild} {
+			c.Env = append(c.Env, "CUDA_VISIBLE_DEVICES=")
+		}
+	}
 	var list []models.Model
 	for _, m := range models.Manifest(s.cfg.TextQuant) {
 		if m.ID == "vision" && !s.cfg.Vision {

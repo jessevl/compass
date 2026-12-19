@@ -42,6 +42,8 @@ Principles:
 }
 ```
 
+`device` is what the models really run on. `device_note` is there only when Compass was given a graphics card that does not start (a driver problem on the server): one sentence for an admin, while `device` is `cpu`. `GET /v1/metrics` has both too.
+
 Anything still downloading or loading is listed in `loading` (`name` is the capability: `text`, `vision`, `embed_text`, `embed_image`, `voice`, `faces`; `stage` is `download`, `verify` or `load`; `progress` 0..1, meaningful for download and verify) and missing from the lists above until ready. Apps re-read capabilities at start and every 10 minutes, and when a call answers `503 loading`.
 
 ## Text tasks: `POST /v1/text/{task}`
@@ -173,7 +175,7 @@ An app's own usage, for its Settings: the last 24 hours and 7 days (ten-minute s
 
 ## Running it
 
-- One image, `ghcr.io/jessevl/compass:<version>`; `device` is `cuda` when a GPU is visible, else `cpu`. Models are downloaded into `/data/models` on first start (pinned URLs and sha256), or found there already. Each model downloads on its own: one that cannot be fetched is tried again later (after 1, 2, 4 … up to 30 minutes) without holding up the others. A download that receives nothing for 2 minutes is dropped and resumed. `/data/cache` holds the disposable cache.
+- One image, `ghcr.io/jessevl/compass:<version>`; `device` is `cuda` when a GPU is visible and starts, else `cpu`. Models are downloaded into `/data/models` on first start (pinned URLs and sha256), or found there already. Each model downloads on its own: one that cannot be fetched is tried again later (after 1, 2, 4 … up to 30 minutes) without holding up the others. A download that receives nothing for 2 minutes is dropped and resumed. `/data/cache` holds the disposable cache.
 - Listens on `:8040` inside the container. Under Yard it sits on a private Docker network shared with the apps that use it, never published, never behind the proxy. Standalone it binds `127.0.0.1:8040`.
 - `compass serve`, `compass token add <app>` (prints the token once; `--admin` for an admin token), `compass token list`, `compass token revoke <app>`, `compass health`.
 - Admin tokens may also manage app tokens over HTTP: `GET /v1/tokens`, `POST /v1/tokens/{app}` (→ `{"app", "token"}`; creates or replaces), `DELETE /v1/tokens/{app}`. Each `GET /v1/tokens` entry is `{"app", "admin", "created", "last_used", "fingerprint"}`, where `fingerprint` is the first 16 hex characters of the token's SHA-256: enough to check a held token is current, never enough to use one. App names are stored lower-case (`Harbour` is `harbour`), 1–32 of `a-z`, `0-9`, `-`, `_` (`400` otherwise). Admin tokens, and the name `admin`, are managed with the `compass token` command only: the API answers `403 forbidden` for them, so an admin token cannot replace or revoke an admin token, its own included.

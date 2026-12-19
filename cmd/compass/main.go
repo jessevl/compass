@@ -81,7 +81,7 @@ func serve() error {
 			_ = srv.Close()
 		}
 	}()
-	slog.Info("compass listening", "addr", cfg.Addr, "version", version, "device", cfg.Device)
+	slog.Info("compass listening", "addr", cfg.Addr, "version", version, "device", s.Device())
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
