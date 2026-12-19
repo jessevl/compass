@@ -1,0 +1,40 @@
+# @file check.yml
+# @description A push to main runs only this quick check, in one job: gofmt and go vet. No tests and no image: pull
+# requests run the full ci.yml, and a release (pushing a tag v<version>, release.yml) runs it before it publishes.
+name: Check
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - LICENSE
+      - .gitignore
+
+# A newer push cancels the check of the older one.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Quick check (gofmt, vet)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          [ -z "$out" ] || { echo "not gofmt'ed:"; echo "$out"; exit 1; }
+
+      - run: go vet ./...

@@ -1,0 +1,5 @@
+/.dev/
+/bin/
+/compass
+*.log
+__pycache__/

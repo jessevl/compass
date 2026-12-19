@@ -1,0 +1,99 @@
+# @file ci.yml
+# @description `make check` (gofmt, go vet, staticcheck U1000, go test) and an amd64 cpu image build with a smoke test,
+# in one job. Pull requests run it directly (the image only when the Dockerfile, the Go modules, the worker or a
+# workflow changed); release.yml calls it (workflow_call) before it publishes and skips the image here, because it builds
+# the images itself. A push to main runs only the quick check.yml.
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      release:
+        description: Called by release.yml, which builds the images itself
+        type: boolean
+        default: false
+  workflow_dispatch:
+
+# A newer push to the same pull request cancels the older run; a release's call and a manual run are never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Go (gofmt, vet, unused, test) and image
+    runs-on: ubuntu-24.04
+    steps:
+      # The full history only for a pull request: the image check reads its diff.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+
+      # The image is built on a pull request that changes what goes into it, and on a run by hand; never in a
+      # release's call (the release builds the images).
+      - name: Image needed?
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASE: ${{ inputs.release }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          image=false
+          if [ "$EVENT" = pull_request ]; then
+            if git diff --name-only "origin/$BASE_REF...HEAD" \
+              | grep -qE '^(Dockerfile|\.dockerignore|go\.mod|go\.sum|worker/|\.github/workflows/)'; then image=true; fi
+          elif [ "$RELEASE" != true ]; then
+            image=true
+          fi
+          echo "image=$image" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          [ -z "$out" ] || { echo "not gofmt'ed:"; echo "$out"; exit 1; }
+
+      # The speech tests run a fake opusenc from PATH and need nothing else.
+      - run: make check
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.scope.outputs.image == 'true'
+
+      - uses: docker/build-push-action@v7
+        if: steps.scope.outputs.image == 'true'
+        with:
+          context: .
+          target: cpu
+          platforms: linux/amd64
+          load: true
+          tags: compass:ci
+          build-args: |
+            VERSION=ci
+            REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=cpu
+          cache-to: type=gha,mode=max,scope=cpu
+
+      # Without models the server starts and answers health as loading; nothing is downloaded (COMPASS_DATA points at
+      # a directory the download would fill, but the check ends first).
+      - name: Smoke test
+        if: steps.scope.outputs.image == 'true'
+        run: |
+          docker run --rm --entrypoint compass compass:ci version
+          docker run --rm --entrypoint /opt/venv/bin/python compass:ci -c "import onnxruntime, kokoro_onnx, tokenizers, PIL, numpy"
+          docker run --rm --entrypoint sh compass:ci -c 'id -u; command -v opusenc lame /app/llama-server'
+          docker run -d --name compass -p 127.0.0.1:8040:8040 compass:ci
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8040/v1/health && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8040/v1/health | grep -q '"ready":false'
+          docker logs compass 2>&1 | tail -20
+          docker rm -f compass

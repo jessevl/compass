@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/jessevl/compass/security/advisories/new
+    about: Report security problems privately. See SECURITY.md. Do not open a public issue.
+  - name: Documentation
+    url: https://github.com/jessevl/compass/tree/main/docs
+    about: The API contract.

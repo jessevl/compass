@@ -1,0 +1,153 @@
+# @file release.yml
+# @description Pushing a tag v<version> (it must match VERSION) runs CI (ci.yml), then builds and pushes the amd64
+# images to ghcr.io/<owner>/compass: the cpu target as :<version> and :latest, the cuda target as :<version>-cuda and
+# :latest-cuda; signs both with cosign (keyless, GitHub's OIDC token) and creates the GitHub release. The version is
+# bumped by hand in VERSION before tagging. A push to main runs only check.yml; this workflow runs only for a tag or by hand. Base images,
+# Go and the worker's Python packages are pinned (Dockerfile, worker/requirements-*.lock), so a re-run of the same tag
+# builds the same software.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing tag to (re)publish, e.g. v0.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write # keyless signing
+
+# Releases run one at a time.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/compass
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
+  release:
+    name: Publish and release
+    needs: ci
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Version
+        id: version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          VERSION=$(tr -d '[:space:]' < VERSION)
+          [ "$TAG" = "v$VERSION" ] || { echo "tag $TAG does not match VERSION $VERSION"; exit 1; }
+          PREVIOUS=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || echo "")
+          {
+            echo "version=$VERSION"
+            echo "previous_tag=$PREVIOUS"
+            echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Changelog
+        id: changelog
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          DELIM="CHANGELOG_$(openssl rand -hex 8)"
+          {
+            echo "body<<$DELIM"
+            echo "Images: \`ghcr.io/${IMAGE_NAME}:${VERSION}\` (cpu), \`ghcr.io/${IMAGE_NAME}:${VERSION}-cuda\` (NVIDIA)."
+            echo ""
+            echo "Third-party licences and the source offer for the GPL-3.0 parts: THIRD_PARTY_NOTICES.md."
+            echo ""
+            if [ -z "$PREVIOUS_TAG" ]; then
+              echo "The first tagged release of Compass."
+            else
+              echo "## What's changed"
+              echo ""
+              git log --pretty=format:"* %s (%h)" --no-merges "$PREVIOUS_TAG..v$VERSION"
+              echo ""
+              echo ""
+              echo "**Full changelog**: $REPO_URL/compare/$PREVIOUS_TAG...v$VERSION"
+            fi
+            echo "$DELIM"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: cpu
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: cpu
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.version.outputs.version }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            REVISION=${{ github.sha }}
+            CREATED=${{ steps.version.outputs.created }}
+          cache-from: type=gha,scope=cpu
+          cache-to: type=gha,mode=max,scope=cpu
+
+      # The cuda image is large (CUDA and cuDNN wheels); the runner's disk needs room for it.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af
+          df -h /
+
+      - id: cuda
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: cuda
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.version.outputs.version }}-cuda
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-cuda
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            REVISION=${{ github.sha }}
+            CREATED=${{ steps.version.outputs.created }}
+
+      - uses: sigstore/cosign-installer@v4.1.2
+
+      # Signing a digest covers every tag that points at it.
+      - name: Sign
+        run: |
+          cosign sign --yes "${REGISTRY}/${IMAGE_NAME}@${CPU}"
+          cosign sign --yes "${REGISTRY}/${IMAGE_NAME}@${CUDA}"
+        env:
+          CPU: ${{ steps.cpu.outputs.digest }}
+          CUDA: ${{ steps.cuda.outputs.digest }}
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: v${{ steps.version.outputs.version }}
+          body: ${{ steps.changelog.outputs.body }}

@@ -1,0 +1,7 @@
+# The worker's direct Python dependencies. The image installs the hashed locks made from this file and from the
+# onnxruntime and kokoro-onnx versions in scripts/lock-worker.sh (worker/requirements-cpu.lock, -cuda.lock); run that
+# script after a change here. kokoro-onnx is installed with --ignore-requires-python (it caps Python below 3.14; the
+# code runs fine on it).
+numpy==2.5.5
+pillow==13.0.0
+tokenizers==0.23.3
