@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - New, more natural voices: Pocket TTS takes the place of Kokoro.
 - Reads Dutch aloud too, with numbers, times, dates and amounts spoken as words.
