@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - Runs on NVIDIA cards with 6 GB of memory: speech, pictures and text no longer push each other out of graphics memory.
 - Says so when the graphics card does not start, instead of quietly running on the processor as if it were the card.

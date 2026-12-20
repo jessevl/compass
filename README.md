@@ -59,7 +59,7 @@ volumes:
   compass-data:
 ```
 
-Make a token for each app with `docker compose exec compass compass token add <app>`, and give the app Compass's address and that token. [docs/running.md](docs/running.md) covers every setting, the metrics and the experimental NVIDIA image.
+Make a token for each app with `docker compose exec compass compass token add <app>`, and give the app Compass's address and that token. [docs/running.md](docs/running.md) covers every setting, the metrics and the NVIDIA image.
 
 ## Documentation
 

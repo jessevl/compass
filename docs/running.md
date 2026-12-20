@@ -9,7 +9,7 @@ With an NVIDIA GPU (build target `cuda`; needs the NVIDIA container toolkit):
 ```yaml
 services:
   compass:
-    image: ghcr.io/jessevl/compass:0.4.0-cuda
+    image: ghcr.io/jessevl/compass:0.5.0-cuda
     restart: unless-stopped
     ports: ["127.0.0.1:8040:8040"]
     volumes: ["compass-data:/data"]
