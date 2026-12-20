@@ -24,9 +24,10 @@ packages in `/usr/share/doc/<package>/copyright`.
 
 | Component | Version | Licence | Source |
 |---|---|---|---|
-| llama.cpp (`llama-server`) and ggml, from the base image | b13235 | MIT | github.com/ggml-org/llama.cpp |
+| llama.cpp (`llama-server`) and ggml, from its server image | b13235 | MIT | github.com/ggml-org/llama.cpp |
 | Ubuntu base (26.04 in the cpu image, 24.04 in the cuda image) | | various, per package | ubuntu.com; `/usr/share/doc/*/copyright` |
-| NVIDIA CUDA runtime libraries (cuda image only, from the base image and the `nvidia-*` wheels) | 12 / 13 | NVIDIA CUDA EULA, cuDNN SLA (redistributable parts) | developer.nvidia.com |
+| NVIDIA CUDA runtime libraries (cuda image only, from the `nvidia-*` wheels) | 13 | NVIDIA CUDA EULA, cuDNN SLA (redistributable parts) | developer.nvidia.com |
+| NVIDIA NCCL (cuda image only, from llama.cpp's server image) | 2.32.3 | Apache-2.0, parts BSD-3-Clause; `/usr/share/doc/libnccl2/copyright` | github.com/NVIDIA/nccl |
 | opus-tools (`opusenc`) | Ubuntu package | BSD-2-Clause | opus-codec.org |
 | LAME (`lame`) | Ubuntu package | LGPL-2.0-or-later | lame.sourceforge.io |
 | Python 3 (`python3-venv`) | Ubuntu package | PSF-2.0 | python.org |

@@ -6,6 +6,7 @@
 - Reads Dutch aloud too, with numbers, times, dates and amounts spoken as words.
 - The voices run on the processor and only while something is read aloud, so they take no graphics memory.
 - "Dr.", "bijv." and initials no longer break a sentence in two.
+- Smaller images: the one for a card takes 5 GB instead of 11, the one for the processor 0.6 GB instead of 1.6.
 - Apps: voice ids changed, `speed` is gone, and `/v1/speak` takes `lang`.
 
 ## 0.5.0

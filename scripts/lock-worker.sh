@@ -22,8 +22,8 @@ for f in *; do
 done | sort > /out/requirements-$TARGET.lock
 '
 for target in ${*:-cpu cuda}; do
-	if [ $target = cpu ]; then image=ghcr.io/ggml-org/llama.cpp@$(digest LLAMA_CPU_DIGEST)
-	else image=ghcr.io/ggml-org/llama.cpp@$(digest LLAMA_CUDA_DIGEST); fi
+	if [ $target = cpu ]; then image=ubuntu@$(digest UBUNTU_CPU_DIGEST)
+	else image=ubuntu@$(digest UBUNTU_CUDA_DIGEST); fi
 	docker run --rm -e TARGET=$target -e ORT_VERSION=$ORT_VERSION \
 		-v "$PWD:/in:ro" -v "$PWD/worker:/out" --entrypoint sh "$image" -c "$inner"
 	echo "wrote worker/requirements-$target.lock"
