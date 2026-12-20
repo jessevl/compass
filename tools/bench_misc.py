@@ -18,7 +18,7 @@ TEXT = ("The council voted on Tuesday to rebuild the old swimming pool. Work sta
         "The project costs eleven million euros, a third more than planned last spring.")
 for fmt in ("opus", "mp3"):
     t0 = time.time()
-    r = urllib.request.urlopen(req("/v1/speak", {"text": TEXT + f" ({fmt} {t0})", "voice": "af_heart", "format": fmt}))
+    r = urllib.request.urlopen(req("/v1/speak", {"text": TEXT + f" ({fmt} {t0})", "voice": "en-alba", "format": fmt}))
     first = None
     n = 0
     while True:
@@ -30,10 +30,10 @@ for fmt in ("opus", "mp3"):
         n += len(b)
     print(f"speak {fmt}: first audio byte {first*1000:.0f} ms, all {(time.time()-t0)*1000:.0f} ms, {n} bytes, {len(TEXT)} chars")
 t0 = time.time()
-r = json.load(urllib.request.urlopen(req("/v1/speak?alignment=1", {"text": TEXT, "voice": "bm_george", "format": "mp3"})))
+r = json.load(urllib.request.urlopen(req("/v1/speak?alignment=1", {"text": TEXT, "voice": "en-george", "format": "mp3"})))
 print(f"speak alignment: {(time.time()-t0)*1000:.0f} ms, duration {r['duration_ms']} ms, {len(r['sentences'])} sentences, first {r['sentences'][0]}")
 t0 = time.time()
-r = urllib.request.urlopen(req("/v1/speak", {"text": TEXT, "voice": "bm_george", "format": "mp3"}))
+r = urllib.request.urlopen(req("/v1/speak", {"text": TEXT, "voice": "en-george", "format": "mp3"}))
 print(f"speak cached: {(time.time()-t0)*1000:.0f} ms, duration header {r.headers.get('X-Compass-Duration-Ms')}")
 
 texts = [f"passage: sample paragraph number {i} about cooking, travel and the weather in the Netherlands." for i in range(16)]

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"compass/internal/child"
+	"compass/internal/lang"
 	"compass/internal/models"
 	"compass/internal/queue"
 	"compass/internal/stats"
@@ -93,15 +94,21 @@ type component struct {
 	name, role string
 	models     []string
 	child      *child.Child // nil: the gateway itself
+	voice      *voice       // set for a voice, which runs only while it is used
 }
 
 func (s *Server) components() []component {
-	return []component{
-		{"gateway", "API, queues, cache and faces", []string{"faces"}, nil},
-		{"chat", "Text tasks and reading pictures (llama-server)", []string{"text", "vision"}, s.chatChild},
-		{"embed", "Text embeddings (llama-server)", []string{"embed_text"}, s.embedChild},
-		{"worker", "Picture search and voice (ONNX worker)", []string{"embed_image", "voice"}, s.workerChild},
+	out := []component{
+		{"gateway", "API, queues, cache and faces", []string{"faces"}, nil, nil},
+		{"chat", "Text tasks and reading pictures (llama-server)", []string{"text", "vision"}, s.chatChild, nil},
+		{"embed", "Text embeddings (llama-server)", []string{"embed_text"}, s.embedChild, nil},
+		{"worker", "Picture search (ONNX worker)", []string{"embed_image"}, s.workerChild, nil},
 	}
+	for _, v := range s.voices {
+		name, _ := lang.Name(v.lang.Code)
+		out = append(out, component{v.lang.ModelID, name + " voice (Pocket TTS)", []string{v.lang.ModelID}, v.proc.Child, v})
+	}
+	return out
 }
 
 // ComponentView is one process in /v1/metrics.
@@ -111,6 +118,7 @@ type ComponentView struct {
 	Models   []string `json:"models"`
 	Running  bool     `json:"running"`
 	Ready    bool     `json:"ready"`
+	Asleep   bool     `json:"asleep,omitempty"` // it starts when it is needed
 	UptimeS  int64    `json:"uptime_s"`
 	Restarts int      `json:"restarts"`
 	sysinfo.Proc
@@ -277,7 +285,7 @@ func (s *Server) metricsView(ctx context.Context, windows []string) MetricsView 
 	v := MetricsView{Version: s.Version, Time: now.UTC(), Started: s.stats.Started().UTC(), UptimeS: int64(now.Sub(s.stats.Started()).Seconds()),
 		Device: s.cfg.Device, DeviceNote: s.deviceNote, CPUs: runtime.NumCPU(), Ready: !s.loadingStatus(), BucketsMs: stats.Bounds,
 		Config: map[string]any{"slots": s.cfg.Slots, "context": s.cfg.Context, "threads": s.cfg.Threads, "embed_threads": s.cfg.EmbedThreads,
-			"worker_threads": s.cfg.WorkerThreads, "text_quant": s.cfg.TextQuant, "vision": s.cfg.Vision, "gpu_layers": s.cfg.GPULayers,
+			"worker_threads": s.cfg.WorkerThreads, "voice_threads": s.cfg.VoiceThreads, "text_quant": s.cfg.TextQuant, "vision": s.cfg.Vision, "gpu_layers": s.cfg.GPULayers,
 			"cache_mb": s.cfg.CacheMB, "audio_cache_mb": s.cfg.AudioCacheMB},
 		NowActive: s.gate.Active(),
 		Queues:    map[string]queue.Depth{"chat": s.chatQ.Depth(), "embed": s.embedQ.Depth(), "image": s.imageQ.Depth(), "voice": s.voiceQ.Depth()},
@@ -291,6 +299,10 @@ func (s *Server) metricsView(ctx context.Context, windows []string) MetricsView 
 		if c.child != nil {
 			pid = c.child.PID()
 			cv.Ready, cv.Restarts = c.child.Ready(), c.child.Restarts()
+			if c.voice != nil {
+				cv.Ready = c.voice.ready()
+				cv.Asleep = cv.Ready && pid == 0
+			}
 			if t := c.child.Since(); !t.IsZero() {
 				cv.UptimeS = int64(now.Sub(t).Seconds())
 			}

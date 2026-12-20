@@ -19,6 +19,7 @@ import (
 	"compass/internal/llm"
 	"compass/internal/models"
 	"compass/internal/queue"
+	"compass/internal/speech"
 	"compass/internal/stats"
 	"compass/internal/store"
 	"compass/internal/sysinfo"
@@ -50,6 +51,7 @@ type Server struct {
 	worker      *workerClient
 	workerChild *child.Child
 	imageQ      *queue.Queue
+	voices      []*voice // one per language
 	voiceQ      *queue.Queue
 
 	faces *atomic.Pointer[faces.Engine]
@@ -105,6 +107,9 @@ func New(cfg Config, version string) (*Server, error) {
 		Log: &child.PrefixWriter{Prefix: "[embed] ", W: os.Stderr}}
 	s.workerChild = &child.Child{Name: "worker", Path: cfg.Python, Health: s.worker.url + "/health",
 		Log: &child.PrefixWriter{Prefix: "[worker] ", W: os.Stderr}}
+	for i, l := range speech.Languages {
+		s.voices = append(s.voices, newVoice(l, cfg.PocketTTS, cfg.VoicePort+i))
+	}
 	for _, m := range models.Manifest(cfg.TextQuant) {
 		s.titles[m.ID] = m.Title
 	}
@@ -163,6 +168,7 @@ func (s *Server) Start(ctx context.Context) {
 	started := map[string]bool{}
 	s.models.Waiting(list)
 	go s.flushStats(ctx)
+	s.models.RemoveRetired()
 	go ensureAll(ctx, list, s.models.Ensure, func(m models.Model, err error) {
 		slog.Error("model not available; trying again later", "model", m.Title, "err", err)
 		s.models.Failed(m, err)
@@ -207,8 +213,8 @@ func ensureAll(ctx context.Context, list []models.Model, ensure func(context.Con
 }
 
 // startParts starts every part whose model files are all there and that has not started yet: faces, the text
-// embedder, the worker (SigLIP2 and Kokoro together) and the chat server (the text model, with the vision projector
-// when it is on).
+// embedder, the worker (SigLIP2), the voices and the chat server (the text model, with the vision projector when it is
+// on).
 func (s *Server) startParts(ctx context.Context, paths map[string]map[string]string, started map[string]bool) {
 	has := func(ids ...string) bool {
 		for _, id := range ids {
@@ -237,18 +243,26 @@ func (s *Server) startParts(ctx context.Context, paths map[string]map[string]str
 		go s.embedChild.Run(ctx)
 		go s.whenReady(ctx, s.embedChild, models.Model{ID: "embed_text", Title: s.titles["embed_text"]})
 	}
-	if has("embed_image", "voice") && !started["worker"] {
+	if has("embed_image") && !started["worker"] {
 		started["worker"] = true
-		img, voice := paths["embed_image"], paths["voice"]
+		img := paths["embed_image"]
 		s.workerChild.Args = []string{s.cfg.Worker, "--port", fmt.Sprint(s.cfg.Ports[2]),
 			"--device", s.cfg.Device, "--threads", fmt.Sprint(s.cfg.WorkerThreads),
 			"--siglip-vision", img["siglip2-base-patch16-224-vision.onnx"],
 			"--siglip-text", img["siglip2-base-patch16-224-text-fp16.onnx"],
-			"--siglip-tokenizer", img["siglip2-tokenizer.json"],
-			"--kokoro-model", voice["kokoro-v1.0.onnx"], "--kokoro-voices", voice["kokoro-voices-v1.0.bin"]}
+			"--siglip-tokenizer", img["siglip2-tokenizer.json"]}
 		go s.workerChild.Run(ctx)
-		go s.whenReady(ctx, s.workerChild, models.Model{ID: "voice", Title: s.titles["voice"]},
-			models.Model{ID: "embed_image", Title: s.titles["embed_image"]})
+		go s.whenReady(ctx, s.workerChild, models.Model{ID: "embed_image", Title: s.titles["embed_image"]})
+	}
+	for _, v := range s.voices {
+		if id := v.lang.ModelID; has(id) && !started[id] {
+			started[id] = true
+			if err := v.open(ctx, filepath.Join(s.cfg.Data, "cache", "voice"), paths[id], s.cfg.VoiceThreads); err != nil {
+				slog.Error("the voice cannot be set up", "lang", v.lang.Code, "err", err)
+				continue
+			}
+			s.models.SetStage(models.Model{ID: id, Title: speech.Title}, "", 0, true)
+		}
 	}
 	need := []string{"text"}
 	if s.cfg.Vision {

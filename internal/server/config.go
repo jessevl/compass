@@ -18,16 +18,19 @@ type Config struct {
 	Vision        bool     // COMPASS_VISION: load the vision projector (default on)
 	Threads       int      // COMPASS_THREADS: chat model threads (default min(4, cores-2); see llamaArgs on contention)
 	EmbedThreads  int      // COMPASS_EMBED_THREADS (default 2)
-	WorkerThreads int      // COMPASS_WORKER_THREADS: ONNX threads for SigLIP2 and Kokoro (default 2)
+	WorkerThreads int      // COMPASS_WORKER_THREADS: ONNX threads for SigLIP2 (default 2)
+	VoiceThreads  int      // COMPASS_VOICE_THREADS: threads of each voice process (default 2)
 	Slots         int      // COMPASS_SLOTS: parallel chat slots (default 2; later work uses all but one)
 	Context       int      // COMPASS_CONTEXT: chat context in tokens, shared by the slots (default 16384)
 	GPULayers     int      // COMPASS_GPU_LAYERS (cuda only, default 99)
 	LlamaServer   string   // COMPASS_LLAMA_SERVER
 	Python        string   // COMPASS_PYTHON
 	Worker        string   // COMPASS_WORKER: path of compass_worker.py
+	PocketTTS     string   // COMPASS_POCKET_TTS: the voice program
 	CacheMB       int64    // COMPASS_CACHE_MB: result cache cap (default 512)
 	AudioCacheMB  int64    // COMPASS_AUDIO_CACHE_MB: audio cache cap (default 1024)
 	Ports         [3]int   // internal ports: chat, embed, worker (8041..8043)
+	VoicePort     int      // COMPASS_VOICE_PORT: the first voice process's port; each language takes the next (default 8044)
 }
 
 func env(k, def string) string {
@@ -55,12 +58,15 @@ func FromEnv() Config {
 		Threads:       envInt("COMPASS_THREADS", max(1, min(4, runtime.NumCPU()-2))),
 		EmbedThreads:  envInt("COMPASS_EMBED_THREADS", 2),
 		WorkerThreads: envInt("COMPASS_WORKER_THREADS", 2),
+		VoiceThreads:  envInt("COMPASS_VOICE_THREADS", 2),
 		Slots:         envInt("COMPASS_SLOTS", 2),
 		Context:       envInt("COMPASS_CONTEXT", 16384),
 		GPULayers:     envInt("COMPASS_GPU_LAYERS", 99),
 		LlamaServer:   env("COMPASS_LLAMA_SERVER", "llama-server"),
 		Python:        env("COMPASS_PYTHON", "python3"),
 		Worker:        env("COMPASS_WORKER", "worker/compass_worker.py"),
+		PocketTTS:     env("COMPASS_POCKET_TTS", "pocket-tts"),
+		VoicePort:     envInt("COMPASS_VOICE_PORT", 8044),
 		CacheMB:       int64(envInt("COMPASS_CACHE_MB", 512)),
 		AudioCacheMB:  int64(envInt("COMPASS_AUDIO_CACHE_MB", 1024)),
 		Ports:         [3]int{envInt("COMPASS_CHAT_PORT", 8041), envInt("COMPASS_EMBED_PORT", 8042), envInt("COMPASS_WORKER_PORT", 8043)},

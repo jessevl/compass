@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -46,11 +47,40 @@ func Split(text string) []Sentence {
 	}
 	last := 0
 	for _, m := range boundary.FindAllStringIndex(text, -1) {
+		if !strings.Contains(text[m[0]:m[1]], "\n") && goesOn(text[last:m[0]], text[m[0]:m[1]], text[m[1]:]) {
+			continue
+		}
 		add(last, m[1])
 		last = m[1]
 	}
 	add(last, len(text))
 	return shortFirst(text, out)
+}
+
+// shortForms are words whose full stop does not end a sentence.
+var shortForms = func() map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields("mr mrs ms dr prof st sr jr vs e.g i.e no fig vol approx gen sen rep gov lt col sgt rev " +
+		"dhr mevr drs ir ing mw nr ca bijv bv o.a d.w.z m.b.t i.v.m t.o.v n.a.v m.a.w z.s.m resp incl excl max min") {
+		m[w] = true
+	}
+	return m
+}()
+
+// goesOn reports whether the full stop after before belongs to a short form or an initial ("Dr. Smith", "J. Bakker",
+// "bijv. hier"), so the sentence goes on.
+func goesOn(before, stop, after string) bool {
+	if strings.TrimSpace(stop) != "." {
+		return false
+	}
+	if r, _ := utf8.DecodeRuneInString(after); unicode.IsLower(r) {
+		return true
+	}
+	word := strings.TrimLeft(before[strings.LastIndexAny(before, " \t\n")+1:], "(\"'“‘[")
+	if r, n := utf8.DecodeRuneInString(word); n == len(word) && unicode.IsUpper(r) && r != 'I' {
+		return true
+	}
+	return shortForms[strings.ToLower(word)]
 }
 
 // shortFirst cuts a long first sentence at its first comma after 30 characters, so the first audio is ready sooner.

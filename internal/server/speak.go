@@ -10,14 +10,13 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"compass/internal/audio"
-	"compass/internal/lang"
 	"compass/internal/queue"
+	"compass/internal/speech"
 	"compass/internal/store"
 )
 
@@ -73,26 +72,13 @@ func (c *workerClient) vectors(ctx context.Context, path, field string, items []
 	return out.Vectors, nil
 }
 
-func (c *workerClient) tts(ctx context.Context, text, voice string, speed float64) ([]byte, int, error) {
-	resp, err := c.post(ctx, "/tts", map[string]any{"text": text, "voice": voice, "speed": speed})
-	if err != nil {
-		return nil, 0, err
-	}
-	defer resp.Body.Close()
-	rate, _ := strconv.Atoi(resp.Header.Get("X-Sample-Rate"))
-	if rate == 0 {
-		rate = 24000
-	}
-	b, err := io.ReadAll(resp.Body)
-	return b, rate, err
-}
-
 const maxSpeakChars = 20000
 
 func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text   string  `json:"text"`
 		Voice  string  `json:"voice"`
+		Lang   string  `json:"lang"`
 		Speed  float64 `json:"speed"`
 		Format string  `json:"format"`
 	}
@@ -102,14 +88,7 @@ func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 	if isNow(r) {
 		defer s.gate.Enter()()
 	}
-	if !ready(s.workerChild) {
-		apiError(w, 503, "loading", "the voice model is loading", 30)
-		return
-	}
 	body.Text = strings.TrimSpace(body.Text)
-	if body.Voice == "" {
-		body.Voice = "af_heart"
-	}
 	if body.Speed == 0 {
 		body.Speed = 1
 	}
@@ -123,22 +102,21 @@ func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 	case utf8.RuneCountInString(body.Text) > maxSpeakChars:
 		apiError(w, 413, "too_large", "text is longer than 20,000 characters", 0)
 		return
-	case !voiceKnown(body.Voice):
-		apiError(w, 400, "bad_input", "unknown voice", 0)
-		return
-	case body.Speed < 0.5 || body.Speed > 2:
-		apiError(w, 400, "bad_input", "speed is 0.5 to 2", 0)
+	case body.Speed != 1:
+		apiError(w, 400, "bad_input", "the voices speak at one speed: change it in the player", 0)
 		return
 	case audio.Formats[body.Format] == [2]string{}:
 		apiError(w, 400, "bad_input", "format is opus or mp3", 0)
 		return
 	}
-	if l, sure := lang.Guess(body.Text); l != "" && l != "en" && sure > 0.5 {
-		apiError(w, 422, "unsupported", "the voices speak English only", 0)
+	v, vo, status, msg := s.pickVoice(body.Voice, body.Lang, body.Text)
+	if status != 0 {
+		code := map[int]string{400: "bad_input", 422: "unsupported", 503: "loading"}[status]
+		apiError(w, status, code, msg, map[int]int{503: 30}[status])
 		return
 	}
 	align := r.URL.Query().Get("alignment") == "1"
-	id := store.Key("speak", s.titles["voice"], body.Voice, strconv.FormatFloat(body.Speed, 'f', 2, 64), body.Format, body.Text)[:32]
+	id := store.Key("speak", speech.Title, speechVersion, v.ID, body.Format, body.Text)[:32]
 	if meta, path, ok := s.audio.Get(id); ok {
 		callOf(r.Context()).Cached()
 		if align {
@@ -167,11 +145,14 @@ func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 
 	// The first sentence decides the sample rate the encoder needs.
-	first, rate, err := s.sayOne(ctx, now, sentences[0].Text, body.Voice, body.Speed)
+	said, err := s.sayOne(ctx, now, sentences[0].Text, vo, v)
 	if err != nil {
 		s.speakFailed(w, r, err, now)
 		return
 	}
+	rate := said.rate
+	callOf(r.Context()).FirstOutput()
+	slog.Info("speech first audio ready", "ms", time.Since(start).Milliseconds())
 	enc, err := audio.NewEncoder(body.Format, rate)
 	if err != nil {
 		apiError(w, 500, "internal", "no audio encoder", 0)
@@ -186,7 +167,7 @@ func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 	streamed := !align
 	if streamed {
 		w.Header().Set("Content-Type", audio.Formats[body.Format][0])
-		w.Header().Set("X-Compass-Model", s.titles["voice"])
+		w.Header().Set("X-Compass-Model", speech.Title)
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(200)
 		if f, ok := w.(http.Flusher); ok {
@@ -221,11 +202,9 @@ func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 	}()
 	meta := audio.Meta{Format: body.Format}
 	var samples int64
-	pcm := first
 	for i, sen := range sentences {
 		if i > 0 {
-			pcm, _, err = s.sayOne(ctx, now, sen.Text, body.Voice, body.Speed)
-			if err != nil {
+			if said, err = s.sayOne(ctx, now, sen.Text, vo, v); err != nil {
 				enc.Kill()
 				<-copied
 				if !streamed {
@@ -236,21 +215,35 @@ func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if i == 0 {
-			callOf(r.Context()).FirstOutput()
-			slog.Info("speech first sentence ready", "ms", time.Since(start).Milliseconds())
+		from := samples
+		pause := audio.NewPause(rate, 100, 400)
+		write := func(pcm []byte) bool {
+			if _, err := enc.In.Write(pcm); err != nil {
+				enc.Kill()
+				cerr := <-copied
+				abort("audio encoding failed", errors.Join(err, cerr))
+				return false
+			}
+			samples += int64(len(pcm) / 2)
+			return true
 		}
-		callOf(r.Context()).Items(1)
-		n := int64(len(pcm) / 2)
-		meta.Sentences = append(meta.Sentences, audio.Alignment{StartMs: samples * 1000 / int64(rate),
-			EndMs: (samples + n) * 1000 / int64(rate), CharStart: sen.Start, CharEnd: sen.End})
-		samples += n
-		if _, err := enc.In.Write(pcm); err != nil {
+		for pcm := range said.pcm {
+			if !write(pause.Next(pcm)) {
+				return
+			}
+		}
+		if said.err != nil {
 			enc.Kill()
-			cerr := <-copied
-			abort("audio encoding failed", errors.Join(err, cerr))
+			<-copied
+			abort("speech stopped", said.err)
 			return
 		}
+		if !write(pause.End()) {
+			return
+		}
+		callOf(r.Context()).Items(1)
+		meta.Sentences = append(meta.Sentences, audio.Alignment{StartMs: from * 1000 / int64(rate),
+			EndMs: samples * 1000 / int64(rate), CharStart: sen.Start, CharEnd: sen.End})
 	}
 	_ = enc.In.Close()
 	cerr := <-copied
@@ -269,22 +262,58 @@ func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// sayOne speaks one sentence, taking a voice slot only for that sentence so people waiting can go between.
-func (s *Server) sayOne(ctx context.Context, now bool, text, voice string, speed float64) ([]byte, int, error) {
+// spoken is a sentence being said. pcm closes when it is finished or broken off; err counts from then on.
+type spoken struct {
+	rate int
+	pcm  chan []byte
+	err  error
+}
+
+// sayOne starts one sentence and returns at its first audio. It holds a voice slot only while that sentence is made, so
+// people waiting can go between; the audio waits in memory, so a slow listener does not keep the slot. Cancel ctx to
+// stop it.
+func (s *Server) sayOne(ctx context.Context, now bool, text string, vo *voice, v speech.Voice) (*spoken, error) {
 	call := callOf(ctx)
 	start := time.Now()
 	if !now {
 		if err := s.gate.WaitIdle(ctx); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 	}
 	release, err := s.voiceQ.Acquire(ctx, now, appOf(ctx))
 	call.Waited(time.Since(start))
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	defer call.Hold(release)()
-	return s.worker.tts(ctx, text, voice, speed)
+	release = call.Hold(release)
+	// Room for minutes of audio: a sentence is seconds long and comes in pieces of at least 80 ms.
+	sp := &spoken{pcm: make(chan []byte, 4096)}
+	first := make(chan struct{})
+	go func() {
+		started := false
+		sp.err = vo.say(ctx, v, text, func(pcm []byte, rate int) error {
+			if !started {
+				sp.rate, started = rate, true
+				close(first)
+			}
+			select {
+			case sp.pcm <- pcm:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+		release()
+		close(sp.pcm)
+		if !started {
+			close(first)
+		}
+	}()
+	<-first
+	if sp.rate == 0 {
+		return nil, sp.err
+	}
+	return sp, nil
 }
 
 func (s *Server) speakFailed(w http.ResponseWriter, r *http.Request, err error, now bool) {
@@ -322,7 +351,7 @@ func (s *Server) serveAudio(w http.ResponseWriter, r *http.Request, path string,
 	defer f.Close()
 	st, _ := f.Stat()
 	w.Header().Set("Content-Type", audio.Formats[m.Format][0])
-	w.Header().Set("X-Compass-Model", s.titles["voice"])
+	w.Header().Set("X-Compass-Model", speech.Title)
 	w.Header().Set("X-Compass-Duration-Ms", fmt.Sprint(m.DurationMs))
 	http.ServeContent(w, r, "", st.ModTime(), f)
 }

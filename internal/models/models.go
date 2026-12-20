@@ -16,8 +16,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
+
+	"compass/internal/speech"
 )
 
 // File is one pinned file.
@@ -30,7 +33,7 @@ type File struct {
 
 // Model is a set of files that is ready together.
 type Model struct {
-	ID      string // capability key: text, vision, embed_text, embed_image, voice, faces
+	ID      string // capability key: text, vision, embed_text, embed_image, voice, voice_nl, faces
 	Title   string // the model name apps see
 	Licence string
 	Files   []File
@@ -47,7 +50,6 @@ const (
 	e5Rev      = "b6cac9615d4ecce28d7f22539b7322d695fc2886"
 	siglipRepo = "onnx-community/siglip2-base-patch16-224-ONNX"
 	siglipRev  = "dedd1e35000301332db9d8d769b3c0f9d5af72ad"
-	kokoroRel  = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
 	zooBase    = "https://github.com/opencv/opencv_zoo/raw/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/"
 )
 
@@ -65,7 +67,7 @@ func Manifest(quant string) []Model {
 	if !ok {
 		text = TextQuants["IQ4_XS"]
 	}
-	return []Model{
+	list := []Model{
 		{ID: "faces", Title: "YuNet-2023mar+SFace-2021dec", Licence: "MIT (YuNet), Apache-2.0 (SFace)", Files: []File{
 			{"face_detection_yunet_2023mar.onnx", zooBase + "face_detection_yunet/face_detection_yunet_2023mar.onnx", "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4", 232589},
 			{"face_recognition_sface_2021dec.onnx", zooBase + "face_recognition_sface/face_recognition_sface_2021dec.onnx", "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79", 38696353},
@@ -78,15 +80,26 @@ func Manifest(quant string) []Model {
 			{"siglip2-base-patch16-224-text-fp16.onnx", hf(siglipRepo, siglipRev, "onnx/text_model_fp16.onnx"), "711da56ada0a4aa11c7dd3320df741081a3cae4f0ae1b5e5c6d5b294738d0eb0", 564862230},
 			{"siglip2-tokenizer.json", hf(siglipRepo, siglipRev, "tokenizer.json"), "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322", 34363039},
 		}},
-		{ID: "voice", Title: "Kokoro-82M", Licence: "Apache-2.0 (model); espeak-ng GPL-3.0 (phonemizer, in the image)", Files: []File{
-			{"kokoro-v1.0.onnx", kokoroRel + "kokoro-v1.0.onnx", "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a", 325505369},
-			{"kokoro-voices-v1.0.bin", kokoroRel + "voices-v1.0.bin", "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d", 28214398},
-		}},
 		{ID: "text", Title: "Qwen3.5-4B", Licence: "Apache-2.0", Files: []File{text}},
 		{ID: "vision", Title: "Qwen3.5-4B-mmproj", Licence: "Apache-2.0", Files: []File{
 			{"Qwen3.5-4B-mmproj-F16.gguf", hf(qwenRepo, qwenRev, "mmproj-F16.gguf"), "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864", 672423616},
 		}},
 	}
+	// The voices go before the writing model, the largest by far.
+	at := slices.IndexFunc(list, func(m Model) bool { return m.ID == "text" })
+	return slices.Insert(list, at, voices()...)
+}
+
+func voices() []Model {
+	var out []Model
+	for _, l := range speech.Languages {
+		m := Model{ID: l.ModelID, Title: speech.Title, Licence: "CC-BY-4.0"}
+		for _, f := range l.Files() {
+			m.Files = append(m.Files, File{f.Name, f.URL, f.SHA256, f.Size})
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // Progress is one model still on its way.
@@ -291,12 +304,26 @@ func (s *Store) onDisk(f File) (int64, string) {
 	return 0, ""
 }
 
+// Retired are files of models Compass no longer uses.
+var Retired = []string{"kokoro-v1.0.onnx", "kokoro-voices-v1.0.bin"}
+
+// RemoveRetired deletes the files of models that are no longer used from the writable folder.
+func (s *Store) RemoveRetired() {
+	for _, n := range Retired {
+		for _, p := range []string{n, n + ".part"} {
+			if err := os.Remove(filepath.Join(s.Dir, p)); err == nil {
+				slog.Info("removed a model that is no longer used", "file", p)
+			}
+		}
+	}
+}
+
 // Loading lists the models still on their way.
 func (s *Store) Loading() []Progress {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []Progress{}
-	for _, id := range []string{"faces", "embed_text", "embed_image", "voice", "text", "vision"} {
+	for _, id := range []string{"faces", "embed_text", "embed_image", "voice", "voice_nl", "text", "vision"} {
 		if p, ok := s.progress[id]; ok {
 			out = append(out, *p)
 		}

@@ -1,5 +1,5 @@
 # Compass: one image per device. `docker build --target cpu .` (default) or `--target cuda`. llama.cpp's own server images give llama-server and its libraries; Compass adds its Go gateway, a small
-# Python worker for the ONNX models (SigLIP2, Kokoro) and the audio encoders.
+# Python worker for the ONNX model (SigLIP2), the voice program (Pocket TTS) and the audio encoders.
 #
 # Reproducible inputs: base images by digest (the tag is for people), Go at an exact version, the worker's Python
 # packages from hashed locks (worker/requirements-*.lock, made from worker/requirements.txt by scripts/lock-worker.sh), the
@@ -15,15 +15,20 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(cat VERSION)" -o /out/compass ./cmd/compass
 
+# Pocket TTS, the voice: Kyutai's own standalone program, which needs no Python. It needs a processor with AVX2.
+FROM scratch AS voice
+ADD --checksum=sha256:9abff0aa138a804e44052952d8c3bdaae247fb267ca8f4b83fe178897d1a0559 \
+    https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.1/pocket-tts-3.3.0-x86_64-unknown-linux-gnu.tar.gz /pocket-tts.tar.gz
+
 # Ubuntu 26.04, Python 3.14.
 FROM ghcr.io/ggml-org/llama.cpp:server-${LLAMA_BUILD}@${LLAMA_CPU_DIGEST} AS cpu-base
 RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca-certificates \
     opus-tools=0.2-1build5 lame=3.101~svn6525+dfsg-2ubuntu0.1 \
  && rm -rf /var/lib/apt/lists/*
 COPY worker/requirements-cpu.lock /opt/compass/worker/requirements.lock
-# --no-deps: the lock lists every package; --ignore-requires-python: kokoro-onnx caps Python below 3.14, but runs.
+# --no-deps: the lock lists every package.
 RUN python3 -m venv /opt/venv \
- && /opt/venv/bin/pip install --no-cache-dir --require-hashes --no-deps --ignore-requires-python \
+ && /opt/venv/bin/pip install --no-cache-dir --require-hashes --no-deps \
     -r /opt/compass/worker/requirements.lock \
  && find /opt/venv -name '__pycache__' -prune -exec rm -rf {} +
 
@@ -35,7 +40,7 @@ LABEL org.opencontainers.image.title="Compass" \
       org.opencontainers.image.description="The suite's local AI companion service (text tasks, embeddings, faces, voice)." \
       org.opencontainers.image.source="https://github.com/jessevl/compass" \
       org.opencontainers.image.url="https://github.com/jessevl/compass" \
-      org.opencontainers.image.licenses="AGPL-3.0-only AND GPL-3.0-or-later AND MIT AND Apache-2.0" \
+      org.opencontainers.image.licenses="AGPL-3.0-only AND MIT AND Apache-2.0" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.created="${CREATED}"
@@ -46,6 +51,9 @@ RUN groupadd --system --gid 10001 compass \
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/compass/
 COPY worker/compass_worker.py /opt/compass/worker/
 COPY --from=build /out/compass /usr/local/bin/compass
+RUN --mount=from=voice,target=/voice mkdir -p /usr/share/doc/pocket-tts \
+ && tar -xzf /voice/pocket-tts.tar.gz -C /usr/local/bin --strip-components=1 --no-same-owner --wildcards '*/pocket-tts' \
+ && tar -xzf /voice/pocket-tts.tar.gz -C /usr/share/doc/pocket-tts --strip-components=1 --no-same-owner --wildcards '*/LICENSE'
 ENV COMPASS_LLAMA_SERVER=/app/llama-server COMPASS_PYTHON=/opt/venv/bin/python \
     COMPASS_WORKER=/opt/compass/worker/compass_worker.py COMPASS_DATA=/data COMPASS_DEVICE=cpu
 USER 10001:10001
@@ -67,7 +75,7 @@ LABEL org.opencontainers.image.title="Compass (CUDA)" \
       org.opencontainers.image.description="The suite's local AI companion service (text tasks, embeddings, faces, voice), NVIDIA GPU build." \
       org.opencontainers.image.source="https://github.com/jessevl/compass" \
       org.opencontainers.image.url="https://github.com/jessevl/compass" \
-      org.opencontainers.image.licenses="AGPL-3.0-only AND GPL-3.0-or-later AND MIT AND Apache-2.0" \
+      org.opencontainers.image.licenses="AGPL-3.0-only AND MIT AND Apache-2.0" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.created="${CREATED}"
@@ -76,7 +84,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca
  && rm -rf /var/lib/apt/lists/*
 COPY worker/requirements-cuda.lock /opt/compass/worker/requirements.lock
 RUN python3 -m venv /opt/venv \
- && /opt/venv/bin/pip install --no-cache-dir --require-hashes --no-deps --ignore-requires-python \
+ && /opt/venv/bin/pip install --no-cache-dir --require-hashes --no-deps \
     -r /opt/compass/worker/requirements.lock \
  && find /opt/venv -name '__pycache__' -prune -exec rm -rf {} +
 RUN groupadd --system --gid 10001 compass \
@@ -85,6 +93,9 @@ RUN groupadd --system --gid 10001 compass \
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/compass/
 COPY worker/compass_worker.py /opt/compass/worker/
 COPY --from=build /out/compass /usr/local/bin/compass
+RUN --mount=from=voice,target=/voice mkdir -p /usr/share/doc/pocket-tts \
+ && tar -xzf /voice/pocket-tts.tar.gz -C /usr/local/bin --strip-components=1 --no-same-owner --wildcards '*/pocket-tts' \
+ && tar -xzf /voice/pocket-tts.tar.gz -C /usr/share/doc/pocket-tts --strip-components=1 --no-same-owner --wildcards '*/LICENSE'
 ENV COMPASS_LLAMA_SERVER=/app/llama-server COMPASS_PYTHON=/opt/venv/bin/python \
     COMPASS_WORKER=/opt/compass/worker/compass_worker.py COMPASS_DATA=/data COMPASS_DEVICE=auto
 USER 10001:10001

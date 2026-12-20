@@ -87,7 +87,8 @@ jobs:
         if: steps.scope.outputs.image == 'true'
         run: |
           docker run --rm --entrypoint compass compass:ci version
-          docker run --rm --entrypoint /opt/venv/bin/python compass:ci -c "import onnxruntime, kokoro_onnx, tokenizers, PIL, numpy"
+          docker run --rm --entrypoint /opt/venv/bin/python compass:ci -c "import onnxruntime, tokenizers, PIL, numpy"
+          docker run --rm --entrypoint pocket-tts compass:ci --version
           docker run --rm --entrypoint sh compass:ci -c 'id -u; command -v opusenc lame /app/llama-server'
           docker run -d --name compass -p 127.0.0.1:8040:8040 compass:ci
           for _ in $(seq 1 30); do

@@ -122,6 +122,7 @@ func TestMetricsCountTheWork(t *testing.T) {
 	fakeChat(t, s)
 	fakeEmbed(t, s)
 	fakeVoice(t, s, 4800, nil)
+	brokenWorker(t, s)
 	s.gpu = &sysinfo.GPUReader{Run: func(context.Context, string, ...string) ([]byte, error) { return nil, sysinfo.ErrNoGPU }}
 
 	if w := do(h, "GET", "/v1/metrics", app, ""); w.Code != 401 {
@@ -144,7 +145,6 @@ func TestMetricsCountTheWork(t *testing.T) {
 	if w := doPrio(h, "/v1/embed", app, "later", `{"space":"text","texts":["a","b","c"]}`); w.Code != 200 {
 		t.Fatalf("embed %d %s", w.Code, w.Body)
 	}
-	// The fake worker speaks only: picture search fails as a model error.
 	if w := doPrio(h, "/v1/embed", app, "later", `{"space":"image","texts":["a dog"]}`); w.Code != 500 {
 		t.Fatalf("image space %d %s", w.Code, w.Body)
 	}
@@ -188,13 +188,13 @@ func TestMetricsCountTheWork(t *testing.T) {
 	if m.Windows["24h"].Functions["text/mail_line"].Requests != 3 || m.Windows["1h"].Functions["speak"].Requests != 1 {
 		t.Fatalf("windows %+v", m.Windows)
 	}
-	if len(m.Components) != 4 || m.Components[0].Name != "gateway" || !m.Components[0].Running || m.Components[0].RSS <= 0 || m.Components[1].Running {
+	if len(m.Components) != 6 || m.Components[0].Name != "gateway" || !m.Components[0].Running || m.Components[0].RSS <= 0 || m.Components[1].Running {
 		t.Fatalf("components %+v", m.Components)
 	}
 	if m.GPU.Present || m.GPU.Error != "" || m.Queues["chat"].Slots != 2 {
 		t.Fatalf("gpu %+v queues %+v", m.GPU, m.Queues)
 	}
-	if len(m.Models) != 6 || m.Models[0].ID != "faces" || m.Models[0].State != "waiting" || m.Models[0].Component != "gateway" || m.Models[0].Size == 0 {
+	if len(m.Models) != 7 || m.Models[0].ID != "faces" || m.Models[0].State != "waiting" || m.Models[0].Component != "gateway" || m.Models[0].Size == 0 {
 		t.Fatalf("models %+v", m.Models)
 	}
 	if m.Disk.Size <= 0 || m.Disk.Tokens <= 0 {

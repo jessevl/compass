@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- New, more natural voices: Pocket TTS takes the place of Kokoro.
+- Reads Dutch aloud too, with numbers, times, dates and amounts spoken as words.
+- The voices run on the processor and only while something is read aloud, so they take no graphics memory.
+- "Dr.", "bijv." and initials no longer break a sentence in two.
+- Apps: voice ids changed, `speed` is gone, and `/v1/speak` takes `lang`.
+
 ## 0.5.0
 
 - Runs on NVIDIA cards with 6 GB of memory: speech, pictures and text no longer push each other out of graphics memory.

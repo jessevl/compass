@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"compass/internal/llm"
 	"compass/internal/models"
 	"compass/internal/queue"
+	"compass/internal/speech"
 	"compass/internal/store"
 	"compass/internal/tasks"
 )
@@ -154,7 +156,8 @@ func acquire(w http.ResponseWriter, r *http.Request, q *queue.Queue) (func(), bo
 }
 
 func (s *Server) loadingStatus() bool {
-	return !ready(s.chatChild) || !ready(s.embedChild) || !ready(s.workerChild) || s.faces.Load() == nil
+	return !ready(s.chatChild) || !ready(s.embedChild) || !ready(s.workerChild) || s.faces.Load() == nil ||
+		slices.ContainsFunc(s.voices, func(v *voice) bool { return !v.ready() })
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
@@ -165,35 +168,10 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"status": st, "ready": ready, "version": s.Version})
 }
 
-var voices = []struct {
-	ID, Name, Lang, Gender string
-}{
-	{"af_heart", "Heart", "en-US", "female"}, {"af_bella", "Bella", "en-US", "female"}, {"af_nicole", "Nicole", "en-US", "female"},
-	{"af_aoede", "Aoede", "en-US", "female"}, {"af_kore", "Kore", "en-US", "female"}, {"af_sarah", "Sarah", "en-US", "female"},
-	{"af_nova", "Nova", "en-US", "female"}, {"af_sky", "Sky", "en-US", "female"}, {"af_alloy", "Alloy", "en-US", "female"},
-	{"af_jessica", "Jessica", "en-US", "female"}, {"af_river", "River", "en-US", "female"},
-	{"am_michael", "Michael", "en-US", "male"}, {"am_fenrir", "Fenrir", "en-US", "male"}, {"am_puck", "Puck", "en-US", "male"},
-	{"am_echo", "Echo", "en-US", "male"}, {"am_eric", "Eric", "en-US", "male"}, {"am_liam", "Liam", "en-US", "male"},
-	{"am_onyx", "Onyx", "en-US", "male"}, {"am_adam", "Adam", "en-US", "male"},
-	{"bf_emma", "Emma", "en-GB", "female"}, {"bf_isabella", "Isabella", "en-GB", "female"}, {"bf_alice", "Alice", "en-GB", "female"},
-	{"bf_lily", "Lily", "en-GB", "female"},
-	{"bm_george", "George", "en-GB", "male"}, {"bm_fable", "Fable", "en-GB", "male"}, {"bm_lewis", "Lewis", "en-GB", "male"},
-	{"bm_daniel", "Daniel", "en-GB", "male"},
-}
-
-func voiceKnown(id string) bool {
-	for _, v := range voices {
-		if v.ID == id {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *Server) capabilities(w http.ResponseWriter, r *http.Request) {
 	ms := map[string]string{}
 	out := map[string]any{"version": s.Version, "device": s.cfg.Device, "tasks": []string{}, "vision": false,
-		"embed": map[string]any{}, "voices": []any{}, "faces": false}
+		"embed": map[string]any{}, "faces": false}
 	if s.deviceNote != "" {
 		out["device_note"] = s.deviceNote
 	}
@@ -211,13 +189,15 @@ func (s *Server) capabilities(w http.ResponseWriter, r *http.Request) {
 	if ready(s.workerChild) {
 		ms["embed_image"] = s.titles["embed_image"]
 		embed["image"] = map[string]int{"dims": 768}
-		ms["voice"] = s.titles["voice"]
-		vs := make([]map[string]string, len(voices))
-		for i, v := range voices {
-			vs[i] = map[string]string{"id": v.ID, "name": v.Name, "lang": v.Lang, "gender": v.Gender}
-		}
-		out["voices"] = vs
 	}
+	vs := []speech.Voice{}
+	for _, v := range s.voices {
+		if v.ready() {
+			ms["voice"] = speech.Title
+			vs = append(vs, v.lang.Voices...)
+		}
+	}
+	out["voices"] = vs
 	out["embed"] = embed
 	if s.faces.Load() != nil {
 		ms["faces"] = s.titles["faces"]

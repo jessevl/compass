@@ -26,8 +26,8 @@ with 8 GB or more, `COMPASS_SLOTS: "4"` with `COMPASS_CONTEXT: "32768"` lets mor
 do not fit on 6 GB.
 
 The host's NVIDIA driver must support CUDA 13 (version 580 or newer). If the card does not start, Compass says so in its
-log and in `device_note` of `GET /v1/capabilities`, and runs on the processor. Two parts always run on the processor: face
-detection, and the words of a picture search (about 0.1 s each).
+log and in `device_note` of `GET /v1/capabilities`, and runs on the processor. Three parts always run on the processor: the
+voices, face detection, and the words of a picture search (about 0.1 s each).
 
 **Power at rest.** Switch the driver's persistence mode on, also after a restart of the host (`nvidia-persistenced` does
 that; Ubuntu's unit for it starts with `--no-persistence-mode`, so it needs a drop-in). Without it the driver closes the
@@ -66,7 +66,7 @@ A bind mount can instead keep its owner when the container runs as that user (`u
 ## Metrics and health
 
 `GET /v1/metrics` (admin token) shows what Compass uses and does: CPU time and memory per process (gateway, chat,
-embeddings, worker), the card when there is one (`nvidia-smi`), per function, app and priority the requests, latency
+embeddings, worker, voices), the card when there is one (`nvidia-smi`), per function, app and priority the requests, latency
 percentiles, first output, tokens and compute time, the queues, each model's state and download, and the disk. Apps read
 their own usage with `GET /v1/usage`. Counts and timings only, never input ([api.md](api.md)).
 
@@ -85,7 +85,8 @@ up to 7 s for requests in flight.
 | `COMPASS_TEXT_QUANT` | `IQ4_XS` | or `Q4_K_M` (0.26 GB larger, and repacked into a second 1.3 GB copy on AVX2 CPUs; speed on mainline CPU was within noise) |
 | `COMPASS_VISION` | `1` | `0` skips the vision projector (saves 0.7 GB RAM; `file_facts` then needs text) |
 | `COMPASS_THREADS` | `min(4, cores-2)` | chat model threads (they sleep rather than spin when waiting, so speech, faces and other apps sharing the CPU do not stall generation; more threads speed up prompt reading on an idle box) |
-| `COMPASS_EMBED_THREADS` / `COMPASS_WORKER_THREADS` | `2` / `2` | e5 threads / ONNX threads (SigLIP2, Kokoro) |
+| `COMPASS_EMBED_THREADS` / `COMPASS_WORKER_THREADS` | `2` / `2` | e5 threads / ONNX threads (SigLIP2) |
+| `COMPASS_VOICE_THREADS` | `2` | threads of each voice; two read about seven times faster than real time |
 | `COMPASS_SLOTS` | `2` | parallel chat slots; `later` work may use all but one |
 | `COMPASS_CONTEXT` | `16384` | chat context, shared by the slots |
 | `COMPASS_GPU_LAYERS` | `99` | cuda only |

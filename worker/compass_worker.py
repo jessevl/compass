@@ -1,11 +1,10 @@
-"""Compass ONNX worker: SigLIP2 image-space embeddings and Kokoro speech, on one onnxruntime.
+"""Compass ONNX worker: SigLIP2 image-space embeddings.
 
 Started and supervised by `compass serve`; listens on 127.0.0.1 only. Never logs input text.
 
   GET  /health                    200 when the models are loaded
   POST /embed/image {"images": [base64, ...]}     -> {"vectors": [[...]]}   (L2-normalised)
   POST /embed/text  {"texts": ["...", ...]}       -> {"vectors": [[...]]}   (SigLIP2 text tower, image space)
-  POST /tts {"text", "voice", "speed"}            -> s16le mono PCM at 24 kHz, header X-Sample-Rate
 """
 import argparse, base64, io, json, logging, os, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -142,22 +141,6 @@ def norm(v):
     return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-12)
 
 
-class Voice:
-    RATE = 24000
-
-    def __init__(self, model, voices, threads, device):
-        from kokoro_onnx import Kokoro
-        self.k = Kokoro.from_session(session(model, threads, device), voices)
-        self.lock = threading.Lock()
-
-    def say(self, text, voice, speed):
-        lang = "en-gb" if voice[:1] == "b" else "en-us"
-        with self.lock:
-            samples, rate = self.k.create(text, voice=voice, speed=speed, lang=lang)
-        pcm = np.clip(np.asarray(samples, dtype=np.float32), -1, 1)
-        return (pcm * 32767).astype("<i2").tobytes(), rate
-
-
 STATE = {}
 
 
@@ -180,8 +163,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            ok = "siglip" in STATE and "voice" in STATE
-            return self.reply(200 if ok else 503, {"image": "siglip" in STATE, "voice": "voice" in STATE})
+            return self.reply(200 if "siglip" in STATE else 503, {"image": "siglip" in STATE})
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
@@ -197,10 +179,6 @@ class Handler(BaseHTTPRequestHandler):
                 v = STATE["siglip"].texts(req["texts"])
                 log.info("embed text n=%d %.0f ms", len(v), (time.time() - t0) * 1000)
                 return self.reply(200, {"vectors": v.tolist()})
-            if self.path == "/tts":
-                pcm, rate = STATE["voice"].say(req["text"], req.get("voice", "af_heart"), float(req.get("speed", 1.0)))
-                log.info("tts chars=%d samples=%d %.0f ms", len(req["text"]), len(pcm) // 2, (time.time() - t0) * 1000)
-                return self.reply(200, pcm, "application/octet-stream", {"X-Sample-Rate": str(rate)})
             self.reply(404, {"error": "not found"})
         except Exception as e:  # noqa: BLE001 — answer the gateway instead of dropping the connection
             log.warning("%s failed: %s", self.path, type(e).__name__)
@@ -215,8 +193,6 @@ def main():
     p.add_argument("--siglip-vision")
     p.add_argument("--siglip-text")
     p.add_argument("--siglip-tokenizer")
-    p.add_argument("--kokoro-model")
-    p.add_argument("--kokoro-voices")
     a = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
@@ -224,9 +200,6 @@ def main():
     t0 = time.time()
     STATE["siglip"] = Siglip(a.siglip_vision, a.siglip_text, a.siglip_tokenizer, a.threads, a.device)
     log.info("siglip loaded in %.1f s", time.time() - t0)
-    t0 = time.time()
-    STATE["voice"] = Voice(a.kokoro_model, a.kokoro_voices, a.threads, a.device)
-    log.info("kokoro loaded in %.1f s", time.time() - t0)
     threading.Event().wait()
 
 

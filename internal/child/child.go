@@ -1,5 +1,5 @@
-// Package child runs a helper process (llama-server, the ONNX worker), restarts it when it dies, and reports
-// whether it answers its health URL.
+// Package child runs a helper process (llama-server, the ONNX worker, the voice), restarts it when it dies, and reports
+// whether it answers its health URL. An OnDemand child runs only while somebody uses it.
 package child
 
 import (
@@ -87,7 +87,7 @@ func (c *Child) once(ctx context.Context) error {
 	defer c.pid.Store(0)
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	tick := time.NewTicker(500 * time.Millisecond)
+	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	client := &http.Client{Timeout: 3 * time.Second}
 	for {
@@ -124,6 +124,7 @@ func (c *Child) once(ctx context.Context) error {
 type PrefixWriter struct {
 	Prefix string
 	W      io.Writer
+	Keep   func(line []byte) bool // nil keeps every line
 	buf    []byte
 }
 
@@ -134,14 +135,20 @@ func (p *PrefixWriter) Write(b []byte) (int, error) {
 		if i < 0 {
 			break
 		}
-		_, _ = p.W.Write(append([]byte(p.Prefix), p.buf[:i+1]...))
+		p.write(p.buf[:i+1])
 		p.buf = p.buf[i+1:]
 	}
 	if len(p.buf) > 8192 {
-		_, _ = p.W.Write(append([]byte(p.Prefix), append(p.buf, '\n')...))
+		p.write(append(p.buf, '\n'))
 		p.buf = p.buf[:0]
 	}
 	return len(b), nil
+}
+
+func (p *PrefixWriter) write(line []byte) {
+	if p.Keep == nil || p.Keep(line) {
+		_, _ = p.W.Write(append([]byte(p.Prefix), line...))
+	}
 }
 
 func indexNL(b []byte) int {

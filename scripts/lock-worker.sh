@@ -6,7 +6,6 @@
 set -e
 cd "$(dirname "$0")/.."
 ORT_VERSION=1.32.0
-KOKORO_VERSION=0.6.1
 digest() { sed -n "s/^ARG $1=//p" Dockerfile; }
 inner='
 set -e
@@ -16,9 +15,6 @@ python3 -m venv /v
 mkdir -p /w
 if [ "$TARGET" = cuda ]; then ORT="onnxruntime-gpu[cuda,cudnn]==$ORT_VERSION"; else ORT="onnxruntime==$ORT_VERSION"; fi
 /v/bin/pip download -q -d /w --only-binary=:all: "$ORT" -r /in/worker/requirements.txt
-/v/bin/pip download -q -d /w --only-binary=:all: --ignore-requires-python "kokoro-onnx==$KOKORO_VERSION"
-# kokoro-onnx asks for onnxruntime (cpu); the cuda image has onnxruntime-gpu in its place.
-if [ "$TARGET" = cuda ]; then rm -f /w/onnxruntime-[0-9]*.whl; fi
 cd /w
 for f in *; do
   name=$(echo "$f" | sed -E "s/^([A-Za-z0-9_.]+)-([0-9][^-]*)-.*/\1==\2/" | tr "A-Z_" "a-z-")
@@ -28,7 +24,7 @@ done | sort > /out/requirements-$TARGET.lock
 for target in ${*:-cpu cuda}; do
 	if [ $target = cpu ]; then image=ghcr.io/ggml-org/llama.cpp@$(digest LLAMA_CPU_DIGEST)
 	else image=ghcr.io/ggml-org/llama.cpp@$(digest LLAMA_CUDA_DIGEST); fi
-	docker run --rm -e TARGET=$target -e ORT_VERSION=$ORT_VERSION -e KOKORO_VERSION=$KOKORO_VERSION \
+	docker run --rm -e TARGET=$target -e ORT_VERSION=$ORT_VERSION \
 		-v "$PWD:/in:ro" -v "$PWD/worker:/out" --entrypoint sh "$image" -c "$inner"
 	echo "wrote worker/requirements-$target.lock"
 done

@@ -32,11 +32,11 @@ Principles:
 {
   "version": "0.5.0",
   "device": "cpu",
-  "models": {"text": "Qwen3.5-4B", "embed_text": "multilingual-e5-small", "embed_image": "siglip2-base", "voice": "Kokoro-82M", "faces": "YuNet-2023mar+SFace-2021dec"},
+  "models": {"text": "Qwen3.5-4B", "embed_text": "multilingual-e5-small", "embed_image": "siglip2-base", "voice": "Pocket TTS", "faces": "YuNet-2023mar+SFace-2021dec"},
   "tasks": ["summary", "cover", "section", "digest", "translate", "file_facts", "rewrite", "thread_gist", "mail_line", "recipe", "quick_replies", "continue", "reshape"],
   "vision": true,
   "embed": {"text": {"dims": 384}, "image": {"dims": 768}},
-  "voices": [{"id": "af_heart", "name": "Heart", "lang": "en-US", "gender": "female"}],
+  "voices": [{"id": "en-alba", "name": "Alba", "lang": "en-GB", "gender": "female"}, {"id": "nl-daan", "name": "Daan", "lang": "nl-NL", "gender": "male"}],
   "faces": true,
   "loading": [{"name": "text", "model": "Qwen3.5-4B", "stage": "download", "progress": 0.42}]
 }
@@ -44,7 +44,7 @@ Principles:
 
 `device` is what the models really run on. `device_note` is there only when Compass was given a graphics card that does not start (a driver problem on the server): one sentence for an admin, while `device` is `cpu`. `GET /v1/metrics` has both too.
 
-Anything still downloading or loading is listed in `loading` (`name` is the capability: `text`, `vision`, `embed_text`, `embed_image`, `voice`, `faces`; `stage` is `download`, `verify` or `load`; `progress` 0..1, meaningful for download and verify) and missing from the lists above until ready. Apps re-read capabilities at start and every 10 minutes, and when a call answers `503 loading`.
+Anything still downloading or loading is listed in `loading` (`name` is the capability: `text`, `vision`, `embed_text`, `embed_image`, `voice` (English), `voice_nl` (Dutch), `faces`; `stage` is `download`, `verify` or `load`; `progress` 0..1, meaningful for download and verify) and missing from the lists above until ready. Apps re-read capabilities at start and every 10 minutes, and when a call answers `503 loading`.
 
 ## Text tasks: `POST /v1/text/{task}`
 
@@ -95,9 +95,19 @@ Answer:
 
 ## Voice: `POST /v1/speak`
 
-Body: `{"text": "...", "voice": "af_heart", "speed": 1.0, "format": "opus"|"mp3"}` (defaults: `af_heart`, `1.0`, `opus`; speed 0.5–2; voices from capabilities). English only (`422 unsupported` for other languages when Compass detects them). Text ≤ 20,000 characters (`413` above).
+Body: `{"text": "...", "voice": "en-alba", "lang": "en", "format": "opus"|"mp3"}`. Only `text` is needed. Text ≤ 20,000 characters (`413` above). `format` defaults to `opus`.
 
-Answer: audio, streamed sentence by sentence (`Content-Type: audio/ogg` for opus, `audio/mpeg` for mp3, chunked). The first sentence should be audible within ~1 s on CPU for `now`. Errors before the first sentence is ready answer as JSON as usual; when speech fails after the audio has started (busy, the voice model failing), the response is aborted (the connection is reset, there is no clean end of the chunked body), so a client never mistakes cut-short audio for the whole text, and nothing is cached. Closing the connection stops the speech and frees its slot at once. Headers: `X-Compass-Model`, `X-Compass-Duration-Ms` (only when cached, i.e. known up front). Cached by text + voice + speed + format; a repeat call is a file read.
+Compass reads English and Dutch. Each voice speaks one language, the primary tag of its `lang` in capabilities; the first voice of a language is its default.
+
+- `lang` is the text's language; without it Compass detects it, and takes the voice's language, or English, when it cannot tell.
+- Without `voice`, the language's default voice reads the text.
+- `422 unsupported`: no voice speaks the language, or the voice asked for speaks another one. `400 bad_input`: an unknown voice. `503 loading`: the language's files are not there yet.
+
+In Dutch, numbers, times, dates, amounts, units and short forms ("22.30 uur", "€ 2,50", "bijv.") are spoken as words. The voices have one speed; a player changes it.
+
+The voices run on the processor, also with a card, and a language's process runs only while it is used and for five minutes after. Its start adds about 0.5 s to the first sentence.
+
+Answer: audio, streamed sentence by sentence (`Content-Type: audio/ogg` for opus, `audio/mpeg` for mp3, chunked). The first sentence should be audible within ~1 s on CPU for `now`. Errors before the first sentence is ready answer as JSON as usual; when speech fails after the audio has started (busy, the voice model failing), the response is aborted (the connection is reset, there is no clean end of the chunked body), so a client never mistakes cut-short audio for the whole text, and nothing is cached. Closing the connection stops the speech and frees its slot at once. Headers: `X-Compass-Model`, `X-Compass-Duration-Ms` (only when cached, i.e. known up front). Cached by text + voice + format; a repeat call is a file read.
 
 Opus is 32 kb/s mono Ogg, MP3 48 kb/s mono, both at 24 kHz. A long text is spoken sentence by sentence and each sentence takes a voice slot on its own, so a `now` call can go between the sentences of a long `later` one.
 
@@ -117,14 +127,15 @@ Counts and timings only: Compass never keeps any input to measure it. Counters a
 {
   "version": "0.5.0", "time": "2026-12-16T10:00:00Z", "started": "2026-12-16T08:00:00Z", "uptime_s": 7200,
   "device": "cpu", "cpus": 8, "ready": true,
-  "config": {"slots": 2, "context": 16384, "threads": 4, "embed_threads": 2, "worker_threads": 2, "text_quant": "IQ4_XS",
+  "config": {"slots": 2, "context": 16384, "threads": 4, "embed_threads": 2, "worker_threads": 2, "voice_threads": 2, "text_quant": "IQ4_XS",
              "vision": true, "gpu_layers": 99, "cache_mb": 512, "audio_cache_mb": 1024},
   "components": [
     {"name": "gateway", "role": "API, queues, cache and faces", "models": ["faces"], "running": true, "ready": true,
      "uptime_s": 7200, "restarts": 0, "pid": 1, "cpu_seconds": 41.2, "threads": 14, "rss": 98000000, "rss_anon": 61000000,
      "rss_file": 37000000, "rss_shmem": 0, "swap": 0, "weights": 38929000, "working": 59071000, "vram": null},
     {"name": "chat", "models": ["text", "vision"], "…": "…"},
-    {"name": "embed", "models": ["embed_text"]}, {"name": "worker", "models": ["embed_image", "voice"]}
+    {"name": "embed", "models": ["embed_text"]}, {"name": "worker", "models": ["embed_image"]},
+    {"name": "voice", "models": ["voice"], "running": false, "ready": true, "asleep": true}, {"name": "voice_nl", "models": ["voice_nl"]}
   ],
   "memory": {"rss": 5100000000, "weights": 4500000000, "working": 600000000,
              "container": {"memory": 5900000000, "limit": 0, "anon": 2100000000, "file": 3700000000}},
@@ -154,7 +165,7 @@ Counts and timings only: Compass never keeps any input to measure it. Counters a
 }
 ```
 
-- **Components** are Compass's processes: the gateway (the Go process: API, queues, cache, faces), `chat` and `embed` (llama-server) and `worker` (Python, ONNX: picture search and voice). `cpu_seconds` is user plus system time since the process started (a reader takes the difference between two reads; it starts again from 0 after a restart, which `restarts` and `uptime_s` show). Memory is from `/proc/<pid>/status`: `rss` resident, `rss_anon` private (heaps, KV cache, buffers), `rss_file` file pages (llama.cpp maps its model files). `weights` is the size of the component's models as far as its `rss` holds that much, and `working` the rest (context and KV cache, compute buffers, the runtime): an estimate, since the ONNX worker holds its weights as private memory. A component that is not running has `running: false` and zeros. `memory.container` is the container's cgroup v2 count (page cache included), absent outside a container.
+- **Components** are Compass's processes: the gateway (the Go process: API, queues, cache, faces), `chat` and `embed` (llama-server), `worker` (Python, ONNX: picture search), and `voice` and `voice_nl` (Pocket TTS, English and Dutch). `asleep` is there for a voice that is ready but does not run, because nothing is read aloud. `cpu_seconds` is user plus system time since the process started (a reader takes the difference between two reads; it starts again from 0 after a restart, which `restarts` and `uptime_s` show). Memory is from `/proc/<pid>/status`: `rss` resident, `rss_anon` private (heaps, KV cache, buffers), `rss_file` file pages (llama.cpp maps its model files). `weights` is the size of the component's models as far as its `rss` holds that much, and `working` the rest (context and KV cache, compute buffers, the runtime): an estimate, since the ONNX worker holds its weights as private memory. A component that is not running has `running: false` and zeros. `memory.container` is the container's cgroup v2 count (page cache included), absent outside a container.
 - **GPU** comes from `nvidia-smi --query-gpu=…` and `--query-compute-apps=…` (the NVIDIA container toolkit puts `nvidia-smi` in the container with the card). No card or no `nvidia-smi`: `present: false` and empty lists; an `nvidia-smi` that fails: `error`. Optional readings a card does not give are `null` (`fan`, `power` on some cards). Bytes for VRAM, watts, °C, MHz, percent. `vram` per component comes from the processes: by PID when the driver gives Compass's own, else by name (a container usually sees the host's PIDs): `python` is the worker, and of two `llama-server`s the larger is the chat model.
 - **Counters** (`functions`, `apps`, `priorities`, and `windows`): `requests` = `ok` + `errors` + `cancelled` + `rejected`. `rejected` is `503 busy` or `loading`; `cancelled` the caller went away; `errors` everything else that failed (a stream that ended with `event: error` included). `cached` were answered from the cache. `preempted` counts background runs stopped for a `now` call and started again. `items`: texts or images embedded, pictures for faces, sentences spoken. `tokens_in`/`tokens_out` are the text model's prompt and answer tokens (a retried or preempted run counts again); `gen_s` is the time it spent writing (after its first token), `tokens_per_s` = `tokens_out` / `gen_s`. `compute_s` is time holding a model slot (faces: the analysis). Histograms are in milliseconds: `latency` (the whole request), `queue_wait` (waiting for a slot, and for background work, waiting for people's work to finish), `first_output` (streamed text: the first text; speech: the first sentence ready). `buckets` (only in the totals) are counts per bucket, the bucket bounds in `buckets_ms` plus one above the last; percentiles are estimated within a bucket, and anything above the last bound reads as that bound. `in_flight` (functions only) is calls running now.
 - **Windows** are the ten-minute usage slots that start within the last hour, 24 hours or 7 days (so up to ten minutes more), merged; without `buckets` and `in_flight`.

@@ -24,7 +24,8 @@ import (
 	"compass/internal/tasks"
 )
 
-// fakeVoice runs a fake worker (fail decides, per /tts call, whether it fails) and a fake opusenc (cat) on PATH.
+// fakeVoice stands in for both voice programs (fail decides, per /tts call, whether it fails) and puts a fake opusenc
+// (cat) on PATH.
 func fakeVoice(t *testing.T, s *Server, pcmBytes int, fail func(n int64) bool) {
 	t.Helper()
 	bin := t.TempDir()
@@ -33,26 +34,45 @@ func fakeVoice(t *testing.T, s *Server, pcmBytes int, fail func(n int64) bool) {
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	var calls atomic.Int64
-	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		n := calls.Add(1)
-		if r.URL.Path != "/tts" {
-			http.Error(w, "no", 500)
+	program := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
 			return
 		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		n := calls.Add(1)
 		if fail != nil && fail(n) {
 			http.Error(w, `{"error":"RuntimeError"}`, 500)
 			return
 		}
-		w.Header().Set("X-Sample-Rate", "24000")
-		_, _ = w.Write(make([]byte, pcmBytes))
+		_, _ = w.Write(append(wavHeader(24000), make([]byte, pcmBytes)...))
 	}))
+	t.Cleanup(program.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	for _, v := range s.voices {
+		v.url, v.proc.Health, v.proc.Path, v.proc.Args = program.URL, program.URL+"/health", "sleep", []string{"60"}
+		v.proc.Open(ctx)
+	}
+}
+
+// brokenWorker is an ONNX worker that runs and fails every call.
+func brokenWorker(t *testing.T, s *Server) {
+	t.Helper()
+	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no", 500) }))
 	t.Cleanup(worker.Close)
 	s.worker.url = worker.URL
 	s.workerChild.SetReady(true)
 }
 
-func speech(sentences int) string {
+func wavHeader(rate uint32) []byte {
+	b := append([]byte("RIFF\xff\xff\xff\xffWAVEfmt "), 16, 0, 0, 0, 1, 0, 1, 0)
+	b = binary.LittleEndian.AppendUint32(b, rate)
+	b = binary.LittleEndian.AppendUint32(b, rate*2)
+	b = append(b, 2, 0, 16, 0)
+	return append(b, "data\xff\xff\xff\xff"...)
+}
+
+func story(sentences int) string {
 	var b strings.Builder
 	for i := 0; i < sentences; i++ {
 		fmt.Fprintf(&b, "This is the sentence number %d of a long story that we read aloud. ", i+1)
@@ -102,7 +122,7 @@ func TestSpeakClientGoneReleasesGate(t *testing.T) {
 	fakeVoice(t, s, 16<<20, nil) // 16 MiB a sentence: far more than the pipes and sockets hold
 	srv := httptest.NewServer(h)
 	defer srv.Close()
-	resp := speakReq(t, srv.URL, app, speech(30))
+	resp := speakReq(t, srv.URL, app, story(30))
 	if resp.StatusCode != 200 {
 		t.Fatalf("speak %d", resp.StatusCode)
 	}
@@ -124,7 +144,7 @@ func TestSpeakFailureMidStreamAborts(t *testing.T) {
 	fakeVoice(t, s, 4800, func(n int64) bool { return n == 3 })
 	srv := httptest.NewServer(h)
 	defer srv.Close()
-	resp := speakReq(t, srv.URL, app, speech(6))
+	resp := speakReq(t, srv.URL, app, story(6))
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatalf("speak %d", resp.StatusCode)
@@ -138,7 +158,7 @@ func TestSpeakFailureMidStreamAborts(t *testing.T) {
 	}
 	// The same text again, with a worker that does not fail, is spoken in full and cached.
 	fakeVoice(t, s, 4800, nil)
-	resp2 := speakReq(t, srv.URL, app, speech(6))
+	resp2 := speakReq(t, srv.URL, app, story(6))
 	defer resp2.Body.Close()
 	b, err := io.ReadAll(resp2.Body)
 	if err != nil || len(b) < 6*4800 {
@@ -201,7 +221,7 @@ func TestBodyTooLarge(t *testing.T) {
 // A model that fails after the input was checked is a 5xx, not the caller's 400.
 func TestEmbedWorkerErrorIs5xx(t *testing.T) {
 	s, h, app, _ := testServer(t)
-	fakeVoice(t, s, 0, func(int64) bool { return true })
+	brokenWorker(t, s)
 	if w := do(h, "POST", "/v1/embed", app, `{"space":"image","texts":["a dog"]}`); w.Code != 500 || errCode(w) != "model_error" {
 		t.Fatalf("worker error: %d %s", w.Code, w.Body)
 	}
