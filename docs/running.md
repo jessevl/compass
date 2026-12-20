@@ -21,7 +21,7 @@ volumes:
   compass-data:
 ```
 
-The default settings use about 5.2 GB of graphics memory, so a 6 GB card is enough if nothing else runs on it. On a card
+The default settings use about 4.6 GB of graphics memory, so a 6 GB card is enough if nothing else runs on it. On a card
 with 8 GB or more, `COMPASS_SLOTS: "4"` with `COMPASS_CONTEXT: "32768"` lets more background work run at once. Those two
 do not fit on 6 GB.
 
