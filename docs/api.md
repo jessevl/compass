@@ -36,7 +36,7 @@ Principles:
   "tasks": ["summary", "cover", "section", "digest", "translate", "file_facts", "rewrite", "thread_gist", "mail_line", "recipe", "quick_replies", "continue", "reshape"],
   "vision": true,
   "embed": {"text": {"dims": 384}, "image": {"dims": 768}},
-  "voices": [{"id": "en-alba", "name": "Alba", "lang": "en-GB", "gender": "female"}, {"id": "nl-daan", "name": "Daan", "lang": "nl-NL", "gender": "male"}],
+  "voices": [{"id": "en-charles", "name": "Charles", "lang": "en-GB", "gender": "male"}, {"id": "nl-alba", "name": "Alba", "lang": "nl-NL", "gender": "female"}],
   "faces": true,
   "loading": [{"name": "text", "model": "Qwen3.5-4B", "stage": "download", "progress": 0.42}]
 }
@@ -95,7 +95,7 @@ Answer:
 
 ## Voice: `POST /v1/speak`
 
-Body: `{"text": "...", "voice": "en-alba", "lang": "en", "format": "opus"|"mp3"}`. Only `text` is needed. Text ≤ 20,000 characters (`413` above). `format` defaults to `opus`.
+Body: `{"text": "...", "voice": "en-charles", "lang": "en", "format": "opus"|"mp3"}`. Only `text` is needed. Text ≤ 20,000 characters (`413` above). `format` defaults to `opus`.
 
 Compass reads English and Dutch. Each voice speaks one language, the primary tag of its `lang` in capabilities; the first voice of a language is its default.
 

@@ -32,9 +32,9 @@ func TestPickVoice(t *testing.T) {
 		status         int
 		want           string
 	}{
-		{"", "", en, 0, "en-alba"}, {"", "", nl, 0, "nl-daan"}, {"", "", "Hello", 0, "en-alba"}, {"", "nl-BE", "Hello", 0, "nl-daan"},
-		{"nl-anna", "", nl, 0, "nl-anna"}, {"en-mary", "", "Hoi", 0, "en-mary"}, {"en-mary", "en", nl, 0, "en-mary"},
-		{"en-mary", "", nl, 422, ""}, {"", "", de, 422, ""}, {"", "de", "Hallo", 422, ""}, {"af_heart", "", en, 400, ""},
+		{"", "", en, 0, "en-charles"}, {"", "", nl, 0, "nl-alba"}, {"", "", "Hello", 0, "en-charles"}, {"", "nl-BE", "Hello", 0, "nl-alba"},
+		{"nl-anna", "", nl, 0, "nl-anna"}, {"en-george", "", "Hoi", 0, "en-george"}, {"en-george", "en", nl, 0, "en-george"},
+		{"en-george", "", nl, 422, ""}, {"", "", de, 422, ""}, {"", "de", "Hallo", 422, ""}, {"af_heart", "", en, 400, ""},
 	} {
 		v, vo, status, msg := s.pickVoice(c.id, c.lang, c.text)
 		if status != c.status || v.ID != c.want && status == 0 || status == 0 && (vo == nil || msg != "") || status != 0 && msg == "" {
@@ -67,7 +67,7 @@ func TestSayDutch(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if len(texts) != 2 || texts[0] != "Het is tweeëntwintig uur dertig in de stad." || texts[1] != "Er zijn nog twaalf mensen op het plein." || !strings.Contains(urls[0], "/dutch/embeddings/daan.") {
+	if len(texts) != 2 || texts[0] != "Het is tweeëntwintig uur dertig in de stad." || texts[1] != "Er zijn nog twaalf mensen op het plein." || !strings.Contains(urls[0], "/dutch/embeddings/alba.") {
 		t.Fatalf("%q %q", texts, urls)
 	}
 	// The offsets are those of the text as sent.

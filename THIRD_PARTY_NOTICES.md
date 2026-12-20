@@ -15,10 +15,8 @@ packages in `/usr/share/doc/<package>/copyright`.
 | multilingual-e5-small, Q8_0 GGUF | `multilingual-e5-small-q8_0.gguf` | MIT | intfloat/multilingual-e5-small; GGUF from huggingface.co/TwinSunsLLC/multilingual-e5-small-gguf |
 | SigLIP2 base patch16-224 (vision fp32, text fp16, tokenizer) | `siglip2-*` | Apache-2.0 | Google; ONNX from huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX |
 | Pocket TTS, English and Dutch (models and tokenizers) | `pocket-en.safetensors`, `pocket-nl.safetensors`, `pocket-*-tokenizer.json` | CC-BY-4.0 | Kyutai, huggingface.co/kyutai/pocket-tts-without-voice-cloning |
-| Its voices: Alba | `pocket-*-alba.safetensors` | CC-BY-4.0 | recorded by Alba MacKenna; Kyutai, huggingface.co/kyutai/tts-voices |
-| Its voices: Anna, Charles, Eponine, Eve, George, Jane, Mary, Michael, Paul, Vera | `pocket-*-<name>.safetensors` | CC-BY-4.0 | CSTR VCTK Corpus, University of Edinburgh; Kyutai, as above |
-| Its voices: Daan | `pocket-nl-daan.safetensors` | CC-BY-4.0 | CML-TTS dataset (LibriVox recordings); Kyutai |
-| Its voices: Bill, Caro, Peter | `pocket-en-<name>.safetensors` | CC0-1.0 | Voice-Zero (LibriVox recordings), github.com/OwenTyme/voice-zero; Kyutai |
+| Its voices: Alba | `pocket-nl-alba.safetensors` | CC-BY-4.0 | recorded by Alba MacKenna; Kyutai, huggingface.co/kyutai/tts-voices |
+| Its voices: Anna, Charles, Eponine, Eve, George | `pocket-*-<name>.safetensors` | CC-BY-4.0 | CSTR VCTK Corpus, University of Edinburgh; Kyutai, as above |
 | YuNet 2023mar (face detection) | `face_detection_yunet_2023mar.onnx` | MIT | OpenCV Zoo, github.com/opencv/opencv_zoo |
 | SFace 2021dec (face recognition) | `face_recognition_sface_2021dec.onnx` | Apache-2.0 | OpenCV Zoo, github.com/opencv/opencv_zoo |
 

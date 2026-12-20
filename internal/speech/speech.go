@@ -60,20 +60,10 @@ var Languages = []*Language{
 		tokenizer: File{"pocket-en-tokenizer.json", repo + "00eac05ed3d16bdc3f6b5d598874019c34a89214/languages/english/tokenizer.json",
 			"f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687", 245020},
 		Voices: []Voice{
-			{"en-alba", "Alba", "en-GB", "female", "alba", 6244152, "4206b7194018c7e345e5cfd99f147caad36285df858ea153d0188c40d9f261e5"},
 			{"en-charles", "Charles", "en-GB", "male", "charles", 6195000, "21806203b56a8ee954b66a33fcdea636c67cd54760f20f12f7586062d9455337"},
-			{"en-mary", "Mary", "en-US", "female", "mary", 5949240, "f05824557190fe66e39837337d65c6c400aa54920bae316e1245eeb4cd447b8b"},
-			{"en-michael", "Michael", "en-US", "male", "michael", 7128888, "188f29bf53aca645d77accd44455b494a28e17d94b1658fbaec80f679371ad13"},
-			{"en-anna", "Anna", "en-GB", "female", "anna", 7620408, "4f1a928fc92ae04367324cc5d880745c1e6680bd56bf99e5d26a1e80c2cff421"},
-			{"en-vera", "Vera", "en-GB", "female", "vera", 6686520, "6deb7eb7606810edbba1c9639376d6750a8f441e464e279c43341debf5c29765"},
 			{"en-eponine", "Eponine", "en-GB", "female", "eponine", 6932280, "897d1d697e433f4ac1f0a8957fd2d69b073e316935c681fe488a7bf63a2b9a7b"},
-			{"en-caro", "Caro", "en-GB", "female", "caro_davy", 5064504, "971a47f7e655e4e377915b2862f2b1242aa4f27659ed936c85387bc2dfe17595"},
-			{"en-paul", "Paul", "en-GB", "male", "paul", 6833976, "02b77e48b791c7ece818d7f85b98459bc8dc035104e6327635053ffb56898050"},
-			{"en-peter", "Peter", "en-GB", "male", "peter_yearsley", 3639088, "7410cc6531929ea0ea7daa3a3f083a78239701df31acc60583172585a9304c3e"},
-			{"en-jane", "Jane", "en-US", "female", "jane", 7325496, "495ff63b1757ceb68a7a8e2d369b780e9d60dcd98a25ef784e246c65c9af4d90"},
 			{"en-eve", "Eve", "en-US", "female", "eve", 6145848, "d31289743fdf306517925afb91e99c27b4d336c127013d2c4d1212791a41cf37"},
 			{"en-george", "George", "en-US", "male", "george", 5900088, "fc5ff4439cbbb532b69d2762524b55844e03352102f13376f2fa00443bc04090"},
-			{"en-bill", "Bill", "en-US", "male", "bill_boerst", 6539064, "063b245f60f682a2403e4c61d2e8754e0a2916d75b2cd515cc97355a9e7a10a8"},
 		}},
 	{Code: "nl", ModelID: "voice_nl", folder: "dutch",
 		model: File{"pocket-nl.safetensors", repo + "1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/dutch/model.safetensors",
@@ -81,11 +71,8 @@ var Languages = []*Language{
 		tokenizer: File{"pocket-nl-tokenizer.json", repo + "4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/dutch/tokenizer.json",
 			"e6f610b98c427641b4ab0e1024dca7843e3d6b620871a14b204932e42c5a1736", 245206},
 		Voices: []Voice{
-			{"nl-daan", "Daan", "nl-NL", "male", "daan", 3884848, "be6b053e504c8345a9832c1e3676f539304a2921c416b7140ec5ebb5f95016c4"},
 			{"nl-alba", "Alba", "nl-NL", "female", "alba", 6244152, "97382de7d9265cd3cbeb54dab54dd8b3db8e24bc12bdc540ac971be10f5e161a"},
 			{"nl-anna", "Anna", "nl-NL", "female", "anna", 7620408, "ed10d118e1f2518b035ba01e8c2ed587cd4e0463c391038a067414f85d530494"},
-			{"nl-jane", "Jane", "nl-NL", "female", "jane", 7325496, "36816d4767fe69a67eeb4d9778c71eea272f34d99d63c2af8c47cf772339b5c1"},
-			{"nl-charles", "Charles", "nl-NL", "male", "charles", 6195000, "d7dfd18871ba1606420ac794b4eabb9d9f8ac6eebe79c4e3445810a4aa7e4248"},
 		}},
 }
 

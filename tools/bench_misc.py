@@ -18,7 +18,7 @@ TEXT = ("The council voted on Tuesday to rebuild the old swimming pool. Work sta
         "The project costs eleven million euros, a third more than planned last spring.")
 for fmt in ("opus", "mp3"):
     t0 = time.time()
-    r = urllib.request.urlopen(req("/v1/speak", {"text": TEXT + f" ({fmt} {t0})", "voice": "en-alba", "format": fmt}))
+    r = urllib.request.urlopen(req("/v1/speak", {"text": TEXT + f" ({fmt} {t0})", "voice": "en-charles", "format": fmt}))
     first = None
     n = 0
     while True:

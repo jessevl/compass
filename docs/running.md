@@ -50,7 +50,7 @@ docker compose exec compass compass token add admin --admin   # may manage token
 
 ## First start and storage
 
-First start downloads about 4.9 GB of models. `GET /v1/capabilities` shows
+First start downloads about 4.8 GB of models. `GET /v1/capabilities` shows
 progress under `loading`, and each feature appears as soon as its model is ready (faces and embeddings in seconds, text last).
 
 The image runs as user `compass` (uid and gid 10001) and needs `/data` writable by it. A new named volume gets that

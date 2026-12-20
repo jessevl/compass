@@ -38,7 +38,7 @@ Compass runs small, open models on your own server and answers the suite apps' q
 | Voices (English and Dutch) | Pocket TTS | CC-BY-4.0 |
 | Faces | YuNet and SFace | MIT, Apache-2.0 |
 
-About 4.9 GB in all. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists every model and library in the image, with its licence.
+About 4.8 GB in all. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists every model and library in the image, with its licence.
 
 ## Install
 
