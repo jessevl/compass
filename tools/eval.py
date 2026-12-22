@@ -79,9 +79,10 @@ def lighthouse_cases():
         cases.append({"id": f"summary-{i}", "task": ["summary"], "input": {"title": a["title"], "text": a["text"]},
                       "check": f"{a['feed']}: {a['title']}"})
     ids = [i for i in corpus if i in sums]
-    stories = [{"n": k + 1, "title": corpus[i]["title"], "dek": sums[i]["dek"], "source": corpus[i]["feed"]} for k, i in enumerate(ids)]
+    stories = [{"n": k + 1, "title": corpus[i]["title"], "dek": sums[i]["dek"], "source": corpus[i]["feed"],
+                "facts": sums[i].get("points", [])} for k, i in enumerate(ids)]
     cases.append({"id": "cover-36", "task": ["cover"], "input": {"date": "2026-12-13", "lang": "en", "stories": stories},
-                  "check": "3 lines, cite correct stories, English, no invention"})
+                  "check": "2 or 3 paragraphs that cite the right stories, English, nothing invented or said twice"})
     news = [s for s in stories if s["source"] in ("NOS Nieuws", "BBC World")]
     cases.append({"id": "section-news", "task": ["section"], "input": {"heading": "Nieuws", "lang": "nl", "stories": [
         {"n": s["n"], "title": s["title"], "dek": s["dek"]} for s in news]}, "check": "Dutch intro from given facts; all numbers"})

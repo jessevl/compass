@@ -50,9 +50,9 @@ func TestSummary(t *testing.T) {
 	}
 }
 
-func TestCoverCites(t *testing.T) {
-	in := `{"date":"2026-12-13","stories":[{"n":1,"title":"A","dek":"a"},{"n":2,"title":"B","dek":"b"},{"n":7,"title":"C","dek":"c"}]}`
-	v, s := run(t, "cover", in, "- First line about A and C [1, 7]\n- Second line about B [2, 2]\n- Third line [9]")
+func TestDigestCites(t *testing.T) {
+	in := `{"from":"2026-12-08","to":"2026-12-13","stories":[{"n":1,"title":"A","dek":"a"},{"n":2,"title":"B","dek":"b"},{"n":7,"title":"C","dek":"c"}]}`
+	v, s := run(t, "digest", in, "- First line about A and C [1, 7]\n- Second line about B [2, 2]\n- Third line [9]")
 	got := asJSON(v)
 	if got != `{"lines":[{"text":"First line about A and C","stories":[1,7]},{"text":"Second line about B","stories":[2]}]}` {
 		t.Fatal(got)

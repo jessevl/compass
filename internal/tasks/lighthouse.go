@@ -31,7 +31,6 @@ var summaryRe = regexp.MustCompile(`^D: (.*)\n- (.*)\n- (.*)\n- (.*)\nT: (.*)$`)
 
 func init() {
 	register(&Task{Name: "summary", Version: 3, Run: runSummary})
-	register(&Task{Name: "cover", Version: 3, Run: runCover})
 	register(&Task{Name: "section", Version: 1, Run: runSection})
 	register(&Task{Name: "digest", Version: 2, Run: runDigest})
 	register(&Task{Name: "translate", Version: 3, Run: runTranslate})
@@ -77,11 +76,13 @@ func runSummary(ctx context.Context, env *Env, raw json.RawMessage) (any, error)
 }
 
 type story struct {
-	N      int    `json:"n"`
-	Title  string `json:"title"`
-	Dek    string `json:"dek"`
-	Source string `json:"source"`
-	Date   string `json:"date"`
+	N      int      `json:"n"`
+	Title  string   `json:"title"`
+	Dek    string   `json:"dek"`
+	Source string   `json:"source"`
+	Date   string   `json:"date"`
+	Facts  []string `json:"facts"` // cover: more of the story than its dek
+	Told   int      `json:"told"`  // cover: how many of the reader's sources carry it
 }
 
 type citedOut struct {
@@ -109,6 +110,9 @@ func storyList(st []story, max int, withSource, withDate bool) (string, []int, m
 		fmt.Fprintf(&b, "%d. ", s.N)
 		if withSource && s.Source != "" {
 			fmt.Fprintf(&b, "(%s) ", s.Source)
+		}
+		if s.Told > 1 {
+			fmt.Fprintf(&b, "(%d sources) ", s.Told)
 		}
 		if withDate && s.Date != "" {
 			fmt.Fprintf(&b, "[%s] ", s.Date)
@@ -157,42 +161,6 @@ func parseCited(valid map[int]bool, max int) func(string) ([]citedOut, error) {
 		}
 		return out, nil
 	}
-}
-
-const coverSystem = "You write the cover of a personal morning paper. You get today's stories, each with its number, " +
-	"source, title and one-line summary, already ranked by importance, most important first. Write %d lines, most " +
-	"important first. Each line starts with '- ' and is about ONE subject: one story, or two stories about the very same " +
-	"event. It is one sentence of at most 22 words built only from facts in that story's summary, and ends with the " +
-	"number of that story (or both numbers) in square brackets, like [2] or [2, 5]. Never join unrelated stories in one " +
-	"line; never cite a story the line does not describe. Lines are about different stories. Write in %s only: translate " +
-	"names of things and words from other languages. Say what happened; do not talk about the paper, the front page or " +
-	"'top stories'. Plain and specific, no hype, no exclamation marks, no links."
-
-func runCover(ctx context.Context, env *Env, raw json.RawMessage) (any, error) {
-	var in struct {
-		Date    string
-		Lang    string
-		Stories []story
-	}
-	if err := decode(raw, &in); err != nil {
-		return nil, err
-	}
-	list, ns, valid, err := storyList(in.Stories, 60, true, false)
-	if err != nil {
-		return nil, err
-	}
-	_, name, err := editionLang(in.Lang, in.Stories)
-	if err != nil {
-		return nil, err
-	}
-	n := min(3, len(ns))
-	r := llm.Request{System: fmt.Sprintf(coverSystem, n, name), Grammar: citedGrammar(ns, n), MaxTokens: 100 * n,
-		User: fmt.Sprintf("Edition of %s.\n\n%s", in.Date, list)}
-	lines, err := step(ctx, env, r, humanLines([]string{"- "}, true), parseCited(valid, n))
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"lines": lines}, nil
 }
 
 const digestSystem = "You write 'While you were away' for a personal reading app: the reader was away from %s to %s. " +

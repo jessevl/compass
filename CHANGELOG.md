@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- For Lighthouse: a new editor's note for the front page. Compass picks the stories that matter, writes about them in short paragraphs, checks every sentence against its story and leaves out what does not hold.
+- Apps: `cover` answers `paragraphs` and `picked` instead of `lines`, and reads `facts` and `told`.
+
 ## 0.6.0
 
 - New, more natural voices: Pocket TTS takes the place of Kokoro.
