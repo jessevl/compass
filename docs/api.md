@@ -24,13 +24,13 @@ Principles:
 
 ## Health and capabilities
 
-`GET /v1/health` → `{"status": "ok"|"loading", "ready": true|false, "version": "0.6.0"}` (no auth; for compose health checks). Always HTTP 200 while the process runs; `loading` and `ready: false` until every model is ready (a readiness signal; apps still go by capabilities, which list each feature as soon as its own model is ready). `compass health` exits 0 while the process answers (the image's health check); `compass health --ready` only once `ready` is true.
+`GET /v1/health` → `{"status": "ok"|"loading", "ready": true|false, "version": "0.7.0"}` (no auth; for compose health checks). Always HTTP 200 while the process runs; `loading` and `ready: false` until every model is ready (a readiness signal; apps still go by capabilities, which list each feature as soon as its own model is ready). `compass health` exits 0 while the process answers (the image's health check); `compass health --ready` only once `ready` is true.
 
 `GET /v1/capabilities` →
 
 ```json
 {
-  "version": "0.6.0",
+  "version": "0.7.0",
   "device": "cpu",
   "models": {"text": "Qwen3.5-4B", "embed_text": "multilingual-e5-small", "embed_image": "siglip2-base", "voice": "Pocket TTS", "faces": "YuNet-2023mar+SFace-2021dec"},
   "tasks": ["summary", "cover", "section", "digest", "translate", "file_facts", "rewrite", "thread_gist", "mail_line", "recipe", "quick_replies", "continue", "reshape"],
@@ -125,7 +125,7 @@ Counts and timings only: Compass never keeps any input to measure it. Counters a
 
 ```json
 {
-  "version": "0.6.0", "time": "2026-12-16T10:00:00Z", "started": "2026-12-16T08:00:00Z", "uptime_s": 7200,
+  "version": "0.7.0", "time": "2026-12-16T10:00:00Z", "started": "2026-12-16T08:00:00Z", "uptime_s": 7200,
   "device": "cpu", "cpus": 8, "ready": true,
   "config": {"slots": 2, "context": 16384, "threads": 4, "embed_threads": 2, "worker_threads": 2, "voice_threads": 2, "text_quant": "IQ4_XS",
              "vision": true, "gpu_layers": 99, "cache_mb": 512, "audio_cache_mb": 1024},
